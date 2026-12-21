@@ -102,7 +102,8 @@ public abstract class ServerLoginNetworkHandlerMixin {
             if (IPWLMod.getConfig().isLogAllAttempts() || IPWLMod.getConfig().isVerboseLogging()) {
                 IPWLMod.LOGGER.warn("[IPWL SECURITY] Blocked {} from {}: {}", username, ip, result.reason);
             }
-            AlertManager.getInstance().fireAlert(username, ip);
+            AlertManager.getInstance().fireAlert(username, ip,
+                    IPWLMod.getWhitelistManager().hasPlayer(username));
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.not_whitelisted")));
             ci.cancel();
             return;

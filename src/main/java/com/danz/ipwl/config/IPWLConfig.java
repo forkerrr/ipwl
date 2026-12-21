@@ -38,6 +38,14 @@ public class IPWLConfig {
 
     private Set<String> admins = new HashSet<>();
 
+    // --- Auto-learn: bind a NEW name to the IP it first connects from ---
+    /** When true, an unknown name connecting from an IP inside autoLearnRanges is bound to that IP. */
+    private boolean autoLearn = false;
+    /** CIDR ranges trusted for learning. Defaults: Radmin VPN and Tailscale. */
+    private Set<String> autoLearnRanges = new HashSet<>(Set.of("26.0.0.0/8", "100.64.0.0/10"));
+    /** Max different names that may be learned (or already bound) on a single IP. */
+    private int autoLearnMaxNamesPerIp = 1;
+
     public static IPWLConfig load() {
         if (!CONFIG_FILE.exists()) {
             CONFIG_FILE.getParentFile().mkdirs();
@@ -51,6 +59,8 @@ public class IPWLConfig {
             // Null-guard collections in case the JSON predates these fields
             if (loaded.admins    == null) loaded.admins    = new HashSet<>();
             if (loaded.bannedIps == null) loaded.bannedIps = new HashSet<>();
+            if (loaded.autoLearnRanges == null) loaded.autoLearnRanges = new HashSet<>();
+            loaded.save(); // writes any newly added options into the file
             return loaded;
         } catch (IOException e) {
             IPWLMod.LOGGER.error("Failed to load configuration", e);
@@ -88,6 +98,11 @@ public class IPWLConfig {
     // --- Alerts ---
     public boolean isEnableJoinAlerts() { return enableJoinAlerts; }
     public long    getAlertCooldownMs() { return alertCooldownMs; }
+
+    // --- Auto-learn ---
+    public boolean     isAutoLearn()               { return autoLearn; }
+    public Set<String> getAutoLearnRanges()        { return new HashSet<>(autoLearnRanges); }
+    public int         getAutoLearnMaxNamesPerIp() { return Math.max(1, autoLearnMaxNamesPerIp); }
 
     // --- Other getters ---
     public int     getMaxConnectionsPerIp()      { return maxConnectionsPerIp; }

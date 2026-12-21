@@ -57,7 +57,7 @@ public class WhitelistManager {
             whitelist.clear();
 
             for (Map.Entry<String, JsonElement> entry : json.entrySet()) {
-                Set<String> ips = new HashSet<>();
+                Set<String> ips = new LinkedHashSet<>();
                 for (JsonElement el : entry.getValue().getAsJsonArray()) {
                     ips.add(el.getAsString());
                 }
@@ -92,7 +92,7 @@ public class WhitelistManager {
     // -------------------------------------------------------------------------
 
     public void addPlayer(String username, String ip) {
-        whitelist.computeIfAbsent(username.trim().toLowerCase(), k -> new HashSet<>()).add(ip.trim());
+        whitelist.computeIfAbsent(username.trim().toLowerCase(), k -> new LinkedHashSet<>()).add(ip.trim());
         save();
     }
 
@@ -119,6 +119,18 @@ public class WhitelistManager {
 
     public boolean hasPlayer(String username) {
         return whitelist.containsKey(username.trim().toLowerCase());
+    }
+
+    /** Whitelisted names, sorted (used by /ipwl list and tab-completion). */
+    public List<String> getPlayerNames() {
+        List<String> names = new ArrayList<>(whitelist.keySet());
+        Collections.sort(names);
+        return names;
+    }
+
+    /** IPs of a player in insertion order: position + 1 is the number shown by /ipwl list. */
+    public List<String> getPlayerIpList(String username) {
+        return new ArrayList<>(getPlayerIps(username));
     }
 
     public Set<String> getPlayerIps(String username) {
@@ -175,6 +187,9 @@ public class WhitelistManager {
 
         Set<String> allowedIps = whitelist.get(username.trim().toLowerCase());
         if (allowedIps == null) {
+            if (tryAutoLearn(username, ip)) {
+                return new WhitelistResult(true, "Learned IP on first join");
+            }
             return new WhitelistResult(false, "Player not in whitelist");
         }
 
@@ -190,6 +205,53 @@ public class WhitelistManager {
         }
 
         return new WhitelistResult(false, "IP mismatch. Connection attempted from: " + ip);
+    }
+
+    // -------------------------------------------------------------------------
+    // Auto-learn (first join binds a new name to its IP)
+    // -------------------------------------------------------------------------
+
+    private static final java.util.regex.Pattern VALID_NAME =
+            java.util.regex.Pattern.compile("^[A-Za-z0-9_]{1,16}$");
+
+    /**
+     * If auto-learn is enabled, {@code username} is not in the whitelist yet, {@code ip}
+     * is inside one of the trusted ranges and the IP has not used up its name quota,
+     * bind the name to this IP. Returns true when the name was learned.
+     */
+    private synchronized boolean tryAutoLearn(String username, String ip) {
+        var cfg = IPWLMod.getConfig();
+        if (cfg == null || !cfg.isAutoLearn()) return false;
+        if (ip == null || ip.equals("unknown")) return false;
+
+        String name = username == null ? "" : username.trim();
+        if (!VALID_NAME.matcher(name).matches()) return false;
+        String key = name.toLowerCase();
+        if (whitelist.containsKey(key)) return false; // learned meanwhile by another thread
+
+        boolean inRange = false;
+        for (String range : cfg.getAutoLearnRanges()) {
+            if (matchesPattern(ip, range)) { inRange = true; break; }
+        }
+        if (!inRange) return false;
+
+        int namesOnIp = 0;
+        for (Set<String> ips : whitelist.values()) {
+            if (ips.contains(ip)) namesOnIp++;
+        }
+        if (namesOnIp >= cfg.getAutoLearnMaxNamesPerIp()) {
+            IPWLMod.LOGGER.warn("[IPWL] Auto-learn refused for {}: IP {} already has {} name(s) bound",
+                    name, ip, namesOnIp);
+            return false;
+        }
+
+        whitelist.put(key, new LinkedHashSet<>(Set.of(ip)));
+        save();
+        IPWLMod.LOGGER.info("[IPWL] Auto-learn: {} is now bound to IP {}", name, ip);
+        String msg = IPWLMessages.fmt("ipwl.learn.notice", name, ip);
+        var server = IPWLMod.getServer();
+        if (server != null) server.execute(() -> notifyAdmins(msg));
+        return true;
     }
 
     /**
@@ -261,14 +323,12 @@ public class WhitelistManager {
             return lines;
         }
         lines.add(Component.literal(IPWLMessages.get("ipwl.cmd.whitelist_header")));
-        for (Map.Entry<String, Set<String>> entry : whitelist.entrySet()) {
-            String username = entry.getKey();
-            Set<String> ips = entry.getValue();
-            if (ips.contains("*")) {
-                lines.add(Component.literal(IPWLMessages.fmt("ipwl.cmd.whitelist_entry_any", username)));
-            } else {
-                lines.add(Component.literal(
-                    IPWLMessages.fmt("ipwl.cmd.whitelist_entry_ips", username, String.join(", ", ips))));
+        for (String username : getPlayerNames()) {
+            lines.add(Component.literal(IPWLMessages.fmt("ipwl.cmd.whitelist_player", username)));
+            int n = 1;
+            for (String ip : getPlayerIps(username)) {
+                String shown = ip.equals("*") ? "* (any IP)" : ip;
+                lines.add(Component.literal(IPWLMessages.fmt("ipwl.cmd.whitelist_ip_line", n++, shown)));
             }
         }
         // Show active temp approvals

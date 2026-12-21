@@ -6,6 +6,7 @@ import com.danz.ipwl.manager.SecurityManager;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
+import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
@@ -23,6 +24,38 @@ import java.util.concurrent.TimeUnit;
  */
 public class WhitelistCommands {
 
+    /** Tab-completion: names currently in the IPWL whitelist. */
+    private static final SuggestionProvider<CommandSourceStack> PLAYER_NAMES = (ctx, builder) -> {
+        var wm = IPWLMod.getWhitelistManager();
+        if (wm != null) {
+            String prefix = builder.getRemainingLowerCase();
+            for (String name : wm.getPlayerNames()) {
+                if (name.toLowerCase().startsWith(prefix)) builder.suggest(name);
+            }
+        }
+        return builder.buildFuture();
+    };
+
+    /** Tab-completion: the numbers (1, 2, ...) and the IPs of the player typed before. */
+    private static final SuggestionProvider<CommandSourceStack> PLAYER_IPS = (ctx, builder) -> {
+        var wm = IPWLMod.getWhitelistManager();
+        if (wm != null) {
+            try {
+                String player = StringArgumentType.getString(ctx, "player");
+                java.util.List<String> ips = wm.getPlayerIpList(player);
+                String prefix = builder.getRemainingLowerCase();
+                for (int i = 0; i < ips.size(); i++) {
+                    String idx = String.valueOf(i + 1);
+                    if (idx.startsWith(prefix)) builder.suggest(idx);
+                }
+                for (String ip : ips) {
+                    if (ip.toLowerCase().startsWith(prefix)) builder.suggest(ip);
+                }
+            } catch (Exception ignored) { }
+        }
+        return builder.buildFuture();
+    };
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 
         dispatcher.register(Commands.literal("ipwl")
@@ -38,7 +71,7 @@ public class WhitelistCommands {
 
             // /ipwl remove <player>
             .then(Commands.literal("remove")
-                .then(Commands.argument("player", StringArgumentType.word())
+                .then(Commands.argument("player", StringArgumentType.word()).suggests(PLAYER_NAMES)
                     .executes(WhitelistCommands::removePlayer)))
 
             // /ipwl list
@@ -51,20 +84,20 @@ public class WhitelistCommands {
 
             // /ipwl addip <player> <ip>
             .then(Commands.literal("addip")
-                .then(Commands.argument("player", StringArgumentType.word())
+                .then(Commands.argument("player", StringArgumentType.word()).suggests(PLAYER_NAMES)
                     .then(Commands.argument("ip", StringArgumentType.string())
                         .executes(WhitelistCommands::addIpToPlayer))))
 
             // /ipwl removeip <player> <ip>
             .then(Commands.literal("removeip")
-                .then(Commands.argument("player", StringArgumentType.word())
-                    .then(Commands.argument("ip", StringArgumentType.string())
+                .then(Commands.argument("player", StringArgumentType.word()).suggests(PLAYER_NAMES)
+                    .then(Commands.argument("ip", StringArgumentType.string()).suggests(PLAYER_IPS)
                         .executes(WhitelistCommands::removeIpFromPlayer))))
 
             // /ipwl tempadd <player> <ip> <duration>
             // duration examples: 30m  2h  1d  3600s
             .then(Commands.literal("tempadd")
-                .then(Commands.argument("player", StringArgumentType.word())
+                .then(Commands.argument("player", StringArgumentType.word()).suggests(PLAYER_NAMES)
                     .then(Commands.argument("ip", StringArgumentType.string())
                         .then(Commands.argument("duration", StringArgumentType.word())
                             .executes(WhitelistCommands::tempAddPlayer)))))
@@ -179,6 +212,12 @@ public class WhitelistCommands {
     private static int removeIpFromPlayer(CommandContext<CommandSourceStack> ctx) {
         String playerName = StringArgumentType.getString(ctx, "player");
         String ip         = StringArgumentType.getString(ctx, "ip");
+        // A plain number refers to the line shown by /ipwl list (1 = first IP)
+        if (ip.matches("\\d{1,3}")) {
+            java.util.List<String> ips = IPWLMod.getWhitelistManager().getPlayerIpList(playerName);
+            int idx = Integer.parseInt(ip);
+            if (idx >= 1 && idx <= ips.size()) ip = ips.get(idx - 1);
+        }
         if (!IPWLMod.getWhitelistManager().getPlayerIps(playerName).contains(ip)) {
             IPWLMod.sendFeedback(ctx.getSource(), IPWLMessages.fmt("ipwl.cmd.removeip_notfound", playerName, ip));
             return 0;

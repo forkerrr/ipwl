@@ -99,7 +99,7 @@ IPWL uses an independent permission layer completely decoupled from vanilla Mine
 - `/ipwl add <player> [ip]`: Whitelists a player. If no IP is specified, defaults to wildcard `*`.
 - `/ipwl remove <player>`: Removes a player from the whitelist and disconnects them immediately if online.
 - `/ipwl addip <player> <ip>`: Adds a secondary or additional allowed IP address to an existing player.
-- `/ipwl removeip <player> <ip>`: Removes one specific allowed IP address from a player.
+- `/ipwl removeip <player> <ip>`: Removes one specific allowed IP address from a player. `<ip>` can also be the number shown by `/ipwl list` (1 = first IP). Player names and IPs are tab-completed.
 - `/ipwl list`: Displays all whitelisted players and their assigned IP patterns.
 - `/ipwl reload`: Hot-reloads the whitelist and configuration from disk without restarting the server.
 
@@ -249,6 +249,9 @@ The main configuration file is stored at `config/ipwl.json`:
 | `tempBanDurationMs` | Long | `300000` | Duration (in milliseconds) for automated rate-limit temporary bans (5 minutes). |
 | `enableRateLimit` | Boolean | `true` | Enables or disables the handshake rate limiter. |
 | `enableDuplicateCheck` | Boolean | `true` | Prevents multiple logins under the same username. |
+| `autoLearn` | Boolean | `false` | Bind a NEW name to the IP it first connects from, if that IP is inside `autoLearnRanges`. |
+| `autoLearnRanges` | Array | `["26.0.0.0/8", "100.64.0.0/10"]` | CIDR ranges trusted for learning (Radmin VPN, Tailscale). |
+| `autoLearnMaxNamesPerIp` | Integer | `1` | Max names that may be learned on (or already bound to) a single IP. Extra names are refused and alert the admins. |
 | `enableJoinAlerts` | Boolean | `true` | Sends interactive alerts to admins when unwhitelisted players connect. |
 | `alertCooldownMs` | Long | `30000` | Cooldown period between join alerts for the same IP to prevent chat spam. |
 | `verboseLogging` | Boolean | `false` | When true, logs detailed handshake diagnostics to console. |
@@ -286,7 +289,7 @@ To override default messages without recompiling the mod, create `config/ipwl-la
 /ipwl add <player> [ip]               - Whitelist player with optional IP / CIDR / *
 /ipwl remove <player>                 - Remove player from whitelist & kick
 /ipwl addip <player> <ip>             - Add extra IP to player
-/ipwl removeip <player> <ip>          - Remove specific IP from player
+/ipwl removeip <player> <ip|n>      - Remove specific IP (or its list number) from player
 /ipwl tempadd <player> <ip> <time>    - Add temporary access (e.g. 30m, 2h, 1d)
 /ipwl list                            - List all whitelisted players & IPs
 /ipwl reload                          - Reload configuration from disk

@@ -10,6 +10,10 @@
   "ipwl.disconnect.removed":          "You have been removed from the IP whitelist.",
 
   "ipwl.alert.base":          "[IPWL] Unknown player %s from %s tried to join.  ",
+  "ipwl.alert.base_known":    "[IPWL] %s is locked to another IP but tried to join from %s (allowed: %s).  ",
+  "ipwl.alert.cmd_accept_ip": "/ipwl addip %s %s",
+  "ipwl.alert.hover_accept_ip": "Click to also allow %s from %s",
+  "ipwl.learn.notice":        "[IPWL] Learned: %1$s is now bound to IP %2$s. Wrong? /ipwl remove %1$s",
   "ipwl.alert.btn_accept":    "[Accept]",
   "ipwl.alert.btn_ban":       " [Ban IP]",
   "ipwl.alert.cmd_accept":    "/ipwl add %s %s",
@@ -64,6 +68,8 @@
   "ipwl.cmd.security_not_ready":    "Security manager not yet initialized.",
   "ipwl.cmd.whitelist_empty":       "The IP whitelist is empty.",
   "ipwl.cmd.whitelist_header":      "=== IP Whitelist ===",
+  "ipwl.cmd.whitelist_player":      "%s",
+  "ipwl.cmd.whitelist_ip_line":     "  %d) %s",
   "ipwl.cmd.whitelist_entry_any":   "%s -> any IP",
   "ipwl.cmd.whitelist_entry_ips":   "%s -> %s",
 
