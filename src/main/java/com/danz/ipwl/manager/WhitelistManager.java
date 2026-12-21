@@ -190,6 +190,12 @@ public class WhitelistManager {
             if (tryAutoLearn(username, ip)) {
                 return new WhitelistResult(true, "Learned IP on first join");
             }
+            // Open mode: with autoLearn OFF, unlisted names may join from trusted ranges (nothing is recorded).
+            var cfg = IPWLMod.getConfig();
+            if (cfg != null && !cfg.isAutoLearn() && cfg.isAllowUnlistedNames()
+                    && VALID_NAME.matcher(username.trim()).matches() && isTrustedRange(ip)) {
+                return new WhitelistResult(true, "Unlisted name allowed (open mode)");
+            }
             return new WhitelistResult(false, "Player not in whitelist");
         }
 
@@ -214,6 +220,52 @@ public class WhitelistManager {
     private static final java.util.regex.Pattern VALID_NAME =
             java.util.regex.Pattern.compile("^[A-Za-z0-9_]{1,16}$");
 
+    /** True when {@code ip} is inside one of the trusted ranges (autoLearnRanges). */
+    public boolean isTrustedRange(String ip) {
+        var cfg = IPWLMod.getConfig();
+        if (cfg == null || ip == null || ip.equals("unknown")) return false;
+        for (String range : cfg.getAutoLearnRanges()) {
+            if (matchesPattern(ip, range)) return true;
+        }
+        return false;
+    }
+
+    public enum SelfLockResult {
+        LOCKED, REPLACED_ANY, ALREADY_THIS_IP, ALREADY_PROTECTED, OUT_OF_RANGE, IP_FULL, INVALID_NAME, DISABLED
+    }
+
+    /**
+     * /lockip: binds {@code username} to {@code ip}. Only possible for a name that is not locked yet
+     * (or that accepts any IP), from a trusted range, within the per-IP name quota.
+     */
+    public synchronized SelfLockResult selfLock(String username, String ip) {
+        var cfg = IPWLMod.getConfig();
+        if (cfg == null || !cfg.isAllowSelfLock()) return SelfLockResult.DISABLED;
+        String name = username == null ? "" : username.trim();
+        if (!VALID_NAME.matcher(name).matches()) return SelfLockResult.INVALID_NAME;
+        if (!isTrustedRange(ip)) return SelfLockResult.OUT_OF_RANGE;
+
+        String key = name.toLowerCase();
+        Set<String> current = whitelist.get(key);
+        if (current != null && !current.contains("*")) {
+            return current.contains(ip) ? SelfLockResult.ALREADY_THIS_IP : SelfLockResult.ALREADY_PROTECTED;
+        }
+
+        int namesOnIp = 0;
+        for (Map.Entry<String, Set<String>> e : whitelist.entrySet()) {
+            if (!e.getKey().equals(key) && e.getValue().contains(ip)) namesOnIp++;
+        }
+        if (namesOnIp >= cfg.getAutoLearnMaxNamesPerIp()) return SelfLockResult.IP_FULL;
+
+        whitelist.put(key, new LinkedHashSet<>(Set.of(ip)));
+        save();
+        IPWLMod.LOGGER.info("[IPWL] Self-lock: {} locked to IP {}", name, ip);
+        String msg = IPWLMessages.fmt("ipwl.lockip.notice", name, ip);
+        var server = IPWLMod.getServer();
+        if (server != null) server.execute(() -> notifyAdmins(msg));
+        return current == null ? SelfLockResult.LOCKED : SelfLockResult.REPLACED_ANY;
+    }
+
     /**
      * If auto-learn is enabled, {@code username} is not in the whitelist yet, {@code ip}
      * is inside one of the trusted ranges and the IP has not used up its name quota,
@@ -229,11 +281,7 @@ public class WhitelistManager {
         String key = name.toLowerCase();
         if (whitelist.containsKey(key)) return false; // learned meanwhile by another thread
 
-        boolean inRange = false;
-        for (String range : cfg.getAutoLearnRanges()) {
-            if (matchesPattern(ip, range)) { inRange = true; break; }
-        }
-        if (!inRange) return false;
+        if (!isTrustedRange(ip)) return false;
 
         int namesOnIp = 0;
         for (Set<String> ips : whitelist.values()) {

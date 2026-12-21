@@ -51,7 +51,73 @@ public final class IPWLMessages {
      * Convenience: {@code String.format(get(key), args)}.
      */
     public static String fmt(String key, Object... args) {
-        return String.format(get(key), args);
+        try {
+            return String.format(get(key), args);
+        } catch (java.util.IllegalFormatException e) {
+            // A bad override must never break a login: fall back to the built-in text.
+            String def = builtIn.get(key);
+            if (def == null) return get(key);
+            try { return String.format(def, args); } catch (Exception e2) { return def; }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Live editing (/ipwl msg ...)
+    // -------------------------------------------------------------------------
+
+    /** All known message keys, sorted. */
+    public static java.util.Set<String> keys() { return new java.util.TreeSet<>(builtIn.keySet()); }
+
+    public static String getDefault(String key) { return builtIn.get(key); }
+
+    public static boolean isOverridden(String key) { return overrides.containsKey(key); }
+
+    public static java.util.Map<String, String> getOverrides() { return new java.util.TreeMap<>(overrides); }
+
+    /**
+     * Overrides one message and saves it to config/ipwl-lang.json. {@code &c}-style codes become
+     * colors. Returns null on success, otherwise an error text.
+     */
+    public static synchronized String set(String key, String text) {
+        String def = builtIn.get(key);
+        if (def == null) return "Unknown message key: " + key;
+        String colored = text.replaceAll("&([0-9a-fk-orA-FK-OR])", "\u00a7$1");
+
+        // Reject texts that cannot be formatted with the arguments the built-in text expects.
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("%(?:\\d+\\$)?[sd]").matcher(def);
+        int needed = 0;
+        while (m.find()) needed++;
+        Object[] dummy = new Object[needed];
+        java.util.Arrays.fill(dummy, 1);
+        try {
+            String.format(colored, dummy);
+        } catch (java.util.IllegalFormatException e) {
+            return "Invalid text: use %s only where the default has it, and %% for a literal percent sign";
+        }
+        overrides.put(key, colored);
+        writeOverrides();
+        return null;
+    }
+
+    /** Removes an override and goes back to the built-in text. */
+    public static synchronized boolean reset(String key) {
+        boolean had = overrides.remove(key) != null;
+        if (had) writeOverrides();
+        return had;
+    }
+
+    private static void writeOverrides() {
+        try {
+            File parent = OVERRIDE_FILE.getAbsoluteFile().getParentFile();
+            if (parent != null) parent.mkdirs();
+            JsonObject obj = new JsonObject();
+            new java.util.TreeMap<>(overrides).forEach(obj::addProperty);
+            try (Writer w = new OutputStreamWriter(new FileOutputStream(OVERRIDE_FILE), StandardCharsets.UTF_8)) {
+                new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(obj, w);
+            }
+        } catch (Exception e) {
+            IPWLMod.LOGGER.error("[IPWL] Failed to save lang override file: {}", e.getMessage());
+        }
     }
 
     // -------------------------------------------------------------------------

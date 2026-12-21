@@ -3,6 +3,7 @@ package com.danz.ipwl.mixin;
 import com.danz.ipwl.IPWLMod;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.manager.AlertManager;
+import com.danz.ipwl.manager.PlayerMessages;
 import com.danz.ipwl.manager.WhitelistManager;
 import com.danz.ipwl.manager.SecurityManager;
 import net.minecraft.network.Connection;
@@ -102,9 +103,13 @@ public abstract class ServerLoginNetworkHandlerMixin {
             if (IPWLMod.getConfig().isLogAllAttempts() || IPWLMod.getConfig().isVerboseLogging()) {
                 IPWLMod.LOGGER.warn("[IPWL SECURITY] Blocked {} from {}: {}", username, ip, result.reason);
             }
-            AlertManager.getInstance().fireAlert(username, ip,
-                    IPWLMod.getWhitelistManager().hasPlayer(username));
-            disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.not_whitelisted")));
+            boolean knownName = IPWLMod.getWhitelistManager().hasPlayer(username);
+            AlertManager.getInstance().fireAlert(username, ip, knownName);
+            // The owner of a locked name can set the text an intruder sees (/lockmsg)
+            String ownerMsg = knownName && IPWLMod.getConfig().isAllowPlayerMessages()
+                    ? PlayerMessages.get(username) : null;
+            disconnect(Component.literal(ownerMsg != null
+                    ? ownerMsg : IPWLMessages.get("ipwl.disconnect.not_whitelisted")));
             ci.cancel();
             return;
         }

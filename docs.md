@@ -252,6 +252,9 @@ The main configuration file is stored at `config/ipwl.json`:
 | `autoLearn` | Boolean | `false` | Bind a NEW name to the IP it first connects from, if that IP is inside `autoLearnRanges`. |
 | `autoLearnRanges` | Array | `["26.0.0.0/8", "100.64.0.0/10"]` | CIDR ranges trusted for learning (Radmin VPN, Tailscale). |
 | `autoLearnMaxNamesPerIp` | Integer | `1` | Max names that may be learned on (or already bound to) a single IP. Extra names are refused and alert the admins. |
+| `allowUnlistedNames` | Boolean | `false` | Only when `autoLearn` is off: names that are not in the whitelist may join from a trusted range WITHOUT being bound to an IP. |
+| `allowSelfLock` | Boolean | `true` | Any player may run `/lockip` to bind their own name to their current IP. |
+| `allowPlayerMessages` | Boolean | `true` | A player with a locked name may set the text intruders see (`/lockmsg`). |
 | `enableJoinAlerts` | Boolean | `true` | Sends interactive alerts to admins when unwhitelisted players connect. |
 | `alertCooldownMs` | Long | `30000` | Cooldown period between join alerts for the same IP to prevent chat spam. |
 | `verboseLogging` | Boolean | `false` | When true, logs detailed handshake diagnostics to console. |
@@ -260,6 +263,19 @@ The main configuration file is stored at `config/ipwl.json`:
 | `lockdown` | Boolean | `false` | Emergency lockdown toggle (blocks all non-admin connections). |
 
 ---
+
+## 10b. Fork additions: self-service, live config, custom messages
+
+**Trusted ranges** (`autoLearnRanges`, default `26.0.0.0/8` Radmin and `100.64.0.0/10` Tailscale) are used by auto-learn, open mode (`allowUnlistedNames`) and `/lockip`.
+
+**For every player (no permission needed):**
+- `/lockip` - lock my own name to the IP I am connected from (only if my name is not locked yet, my IP is in a trusted range and the IP has not used up `autoLearnMaxNamesPerIp`).
+- `/lockmsg <text>` - the text shown to anyone who tries to join with my name from a wrong IP (max 100 characters, `&c`-style colors). `/lockmsg` shows it, `/lockmsg clear` removes it. Needs a locked name.
+
+**For OPs / IPWL admins (applied immediately, no restart):**
+- `/ipwl config` lists every simple option; `/ipwl config <option> <value>` changes one (Tab completes names and values).
+- `/ipwl range list|add|remove <cidr>` edits the trusted ranges.
+- `/ipwl msg list|show|set|reset` customizes any message. The kick text for blocked players is `ipwl.disconnect.not_whitelisted`, e.g. `/ipwl msg set ipwl.disconnect.not_whitelisted &cYou are not on the list`. Overrides are saved in `config/ipwl-lang.json`; player messages in `config/ipwl_player_messages.json`.
 
 ## 11. Data Storage & Localization Files
 

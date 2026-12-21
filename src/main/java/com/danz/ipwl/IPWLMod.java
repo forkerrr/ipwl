@@ -12,6 +12,9 @@ import org.slf4j.LoggerFactory;
 
 import com.danz.ipwl.commands.WhitelistCommands;
 import com.danz.ipwl.commands.SecurityCommands;
+import com.danz.ipwl.commands.ConfigCommands;
+import com.danz.ipwl.commands.PlayerCommands;
+import com.danz.ipwl.manager.PlayerMessages;
 import com.danz.ipwl.config.IPWLConfig;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.events.ConnectionEventHandler;
@@ -40,11 +43,14 @@ public class IPWLMod implements ModInitializer {
             whitelistManager = new WhitelistManager();
             whitelistManager.load();
             securityManager = new SecurityManager();
+            PlayerMessages.load();
         });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
             WhitelistCommands.register(dispatcher);
             SecurityCommands.register(dispatcher);
+            ConfigCommands.register(dispatcher);
+            PlayerCommands.register(dispatcher);
         });
 
         ConnectionEventHandler.register();
@@ -93,6 +99,7 @@ public class IPWLMod implements ModInitializer {
     public static void reloadConfig() {
         config = IPWLConfig.load();
         IPWLMessages.reload();
+        PlayerMessages.load();
     }
 
     public static MinecraftServer  getServer()          { return server; }
