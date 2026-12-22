@@ -3,6 +3,7 @@ package com.danz.ipwl.mixin;
 import com.danz.ipwl.IPWLMod;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.manager.AlertManager;
+import com.danz.ipwl.manager.BlockLog;
 import com.danz.ipwl.manager.PlayerMessages;
 import com.danz.ipwl.manager.WhitelistManager;
 import com.danz.ipwl.manager.SecurityManager;
@@ -48,6 +49,7 @@ public abstract class ServerLoginNetworkHandlerMixin {
         // 1. Lockdown
         if (security.isLockdownMode() && !IPWLMod.getConfig().isAdmin(username)) {
             security.recordBlockedConnection();
+            BlockLog.add(username, ip, "lockdown mode");
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.lockdown")));
             ci.cancel();
             return;
@@ -57,6 +59,7 @@ public abstract class ServerLoginNetworkHandlerMixin {
         if (IPWLMod.getConfig().isBannedIp(ip)) {
             security.recordBlockedConnection();
             IPWLMod.LOGGER.warn("[IPWL SECURITY] Permanently banned IP {} tried to connect as {}", ip, username);
+            BlockLog.add(username, ip, "permanently banned IP");
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.banned_ip")));
             ci.cancel();
             return;
@@ -65,6 +68,7 @@ public abstract class ServerLoginNetworkHandlerMixin {
         // 3. Temp ban (covers both rate-limit and bruteforce escalations)
         if (security.isTempBanned(ip)) {
             security.recordBlockedConnection();
+            BlockLog.add(username, ip, "temporarily banned IP");
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.temp_banned")));
             ci.cancel();
             return;
@@ -75,6 +79,7 @@ public abstract class ServerLoginNetworkHandlerMixin {
         //    pass the 1-per-second rate check.
         if (!security.checkBruteForce(ip, username)) {
             security.recordBlockedConnection();
+            BlockLog.add(username, ip, "brute force: too many different names from this IP");
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.temp_banned")));
             ci.cancel();
             return;
@@ -82,6 +87,8 @@ public abstract class ServerLoginNetworkHandlerMixin {
 
         // 5. Rate limit (single name hammering)
         if (!security.checkRateLimit(ip)) {
+            security.recordBlockedConnection();
+            BlockLog.add(username, ip, "rate limit: connecting too fast");
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.rate_limit")));
             ci.cancel();
             return;
@@ -91,6 +98,7 @@ public abstract class ServerLoginNetworkHandlerMixin {
         if (IPWLMod.getConfig().isEnableDuplicateCheck() && ipwl$isPlayerAlreadyOnline(username)) {
             security.recordDuplicateAttempt();
             IPWLMod.LOGGER.warn("[IPWL SECURITY] Blocked duplicate login for {} from {}", username, ip);
+            BlockLog.add(username, ip, "duplicate login: name already online");
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.duplicate")));
             ci.cancel();
             return;
@@ -105,11 +113,23 @@ public abstract class ServerLoginNetworkHandlerMixin {
             }
             boolean knownName = IPWLMod.getWhitelistManager().hasPlayer(username);
             AlertManager.getInstance().fireAlert(username, ip, knownName);
-            // The owner of a locked name can set the text an intruder sees (/lockmsg)
+            BlockLog.add(username, ip, knownName
+                    ? "name locked to other IP(s): "
+                        + String.join(", ", IPWLMod.getWhitelistManager().getPlayerIps(username))
+                    : "name not on the list");
+            // What the person sees: the owner's own text (/lockmsg) first, then the text for a
+            // locked name (ipwl.disconnect.wrong_ip) if it was customized, then the general one.
+            String shown;
             String ownerMsg = knownName && IPWLMod.getConfig().isAllowPlayerMessages()
                     ? PlayerMessages.get(username) : null;
-            disconnect(Component.literal(ownerMsg != null
-                    ? ownerMsg : IPWLMessages.get("ipwl.disconnect.not_whitelisted")));
+            if (ownerMsg != null) {
+                shown = ownerMsg;
+            } else if (knownName && IPWLMessages.isOverridden("ipwl.disconnect.wrong_ip")) {
+                shown = IPWLMessages.get("ipwl.disconnect.wrong_ip");
+            } else {
+                shown = IPWLMessages.get("ipwl.disconnect.not_whitelisted");
+            }
+            disconnect(Component.literal(shown));
             ci.cancel();
             return;
         }
@@ -118,6 +138,7 @@ public abstract class ServerLoginNetworkHandlerMixin {
         if (!security.addConnection(ip)) {
             security.recordBlockedConnection();
             IPWLMod.LOGGER.warn("[IPWL SECURITY] Max connections reached for {} from {}", username, ip);
+            BlockLog.add(username, ip, "max connections per IP (" + IPWLMod.getConfig().getMaxConnectionsPerIp() + ")");
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.max_connections")));
             ci.cancel();
             return;

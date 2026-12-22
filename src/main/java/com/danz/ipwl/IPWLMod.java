@@ -14,6 +14,7 @@ import com.danz.ipwl.commands.WhitelistCommands;
 import com.danz.ipwl.commands.SecurityCommands;
 import com.danz.ipwl.commands.ConfigCommands;
 import com.danz.ipwl.commands.PlayerCommands;
+import com.danz.ipwl.manager.BlockLog;
 import com.danz.ipwl.manager.PlayerMessages;
 import com.danz.ipwl.config.IPWLConfig;
 import com.danz.ipwl.config.IPWLMessages;
@@ -44,6 +45,7 @@ public class IPWLMod implements ModInitializer {
             whitelistManager.load();
             securityManager = new SecurityManager();
             PlayerMessages.load();
+            BlockLog.load();
         });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
@@ -68,8 +70,7 @@ public class IPWLMod implements ModInitializer {
 
     public static boolean hasPermission(CommandSourceStack source) {
         if (!(source.getEntity() instanceof ServerPlayer)) return true;
-        var server = source.getServer();
-        if (server != null && server.getPlayerList().isOp(((ServerPlayer) source.getEntity()).nameAndId())) return true;
+        if (com.danz.ipwl.compat.Cmd.isOp(source)) return true;
         return config != null && config.isAdmin(source.getTextName());
     }
 
@@ -79,7 +80,7 @@ public class IPWLMod implements ModInitializer {
             source.sendSuccess(() -> Component.literal(clean), false);
         } else {
             source.sendSuccess(() -> Component.literal(message), false);
-            LOGGER.info("[IPWL] " + clean);
+            LOGGER.info(clean.startsWith("[IPWL]") ? clean : "[IPWL] " + clean);
         }
     }
 

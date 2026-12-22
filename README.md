@@ -1,230 +1,182 @@
-# IPWL - IP-Based Whitelist for Minecraft (Fabric)
+# IPWL (fork) - IP-Based Whitelist for Minecraft Fabric
 
-**Minecraft:** 1.21.1-26.3 &nbsp;|&nbsp; **Loader:** Fabric &nbsp;|&nbsp; **Java:** 25 &nbsp;|&nbsp; **License:** GPL-3.0 &nbsp;|&nbsp; **[Documentation](docs.md)**
+**Minecraft:** 26.3 (26.4 / 26.4.1 in progress) &nbsp;|&nbsp; **Loader:** Fabric &nbsp;|&nbsp; **Java:** 25 &nbsp;|&nbsp; **License:** GPL-3.0 &nbsp;|&nbsp; **[Full documentation](docs.md)**
 
-A server-side mod that adds a second security layer on top of Mojang authentication. Every player is bound to one or more approved IP addresses, even if someone has a valid account, they cannot join unless they are connecting from a pre-approved IP. Connections are blocked before authentication even completes, so rejected players consume minimal server resources.
+A server-side mod that adds a second security layer on top of login. Every player name is bound to one or more approved IP addresses: even with the right name (or a valid account), nobody can join from an IP that is not approved. Connections are checked at the very first packet, before authentication, so rejected players cost the server almost nothing.
 
----
+This is a fork of [Dany0443/ipwl](https://github.com/Dany0443/ipwl), built for **small private servers where friends connect over a VPN** (Radmin VPN, Tailscale, ZeroTier...) and often run in **offline mode**, where anyone can type any name and impersonate someone else. The fork keeps everything the original does and adds the features below, so you rarely need to touch the whitelist by hand.
 
-## Version Branches
-
-Each supported Minecraft version is maintained in its own dedicated branch:
-
-| Minecraft Version | Branch | Status |
-|---|---|---|
-| **26.3** | [`main`](https://github.com/Dany0443/ipwl/tree/main) / [`26.3`](https://github.com/Dany0443/ipwl/tree/26.3) | Active (Latest) |
-| **26.2** | [`26.2`](https://github.com/Dany0443/ipwl/tree/26.2) | Maintained |
-| **26.1** | [`26.1`](https://github.com/Dany0443/ipwl/tree/26.1) | Maintained |
-| **1.21.11** | [`1.21.11`](https://github.com/Dany0443/ipwl/tree/1.21.11) | Paused |
-| **1.21.10** | [`1.21.10`](https://github.com/Dany0443/ipwl/tree/1.21.10) | Paused |
-| **1.21.9** | [`1.21.9`](https://github.com/Dany0443/ipwl/tree/1.21.9) | Paused |
-| **1.21.8** | [`1.21.8`](https://github.com/Dany0443/ipwl/tree/1.21.8) | Paused |
-| **1.21.7** | [`1.21.7`](https://github.com/Dany0443/ipwl/tree/1.21.7) | Paused |
-| **1.21.6** | [`1.21.6`](https://github.com/Dany0443/ipwl/tree/1.21.6) | Paused |
-| **1.21.5** | [`1.21.5`](https://github.com/Dany0443/ipwl/tree/1.21.5) | Paused |
-| **1.21.4** | [`1.21.4`](https://github.com/Dany0443/ipwl/tree/1.21.4) | Paused |
-| **1.21.3** | [`1.21.3`](https://github.com/Dany0443/ipwl/tree/1.21.3) | Paused |
-| **1.21.2** | [`1.21.2`](https://github.com/Dany0443/ipwl/tree/1.21.2) | Paused |
-| **1.21.1** | [`1.21.1`](https://github.com/Dany0443/ipwl/tree/1.21.1) | Paused |
+> The fork builds from **one source tree, one jar per Minecraft version**. **26.3** is supported. **26.4 / 26.4.1** has a build target that is still being brought up (see [Supported versions](#supported-versions)). Older versions live in the [upstream repository](https://github.com/Dany0443/ipwl).
 
 ---
 
-## Building from Source
+## What the fork adds
 
-```bash
-git clone https://github.com/Dany0443/ipwl.git
-cd ipwl
-
-# Switch to desired Minecraft version branch (or stay on main for latest 26.3)
-git checkout 1.21.1
-
-# Build jar
-./gradlew build
-```
-
-Compiled `.jar` files will be in `build/libs/`.
-
----
-
-## Contributing and Commit Convention
-
-Please see [CONTRIBUTING.md](CONTRIBUTING.md) for branch workflow, Conventional Commit guidelines (`chore:`, `fix:`, `security:`, `feat:`), and pull request instructions.
-
----
-
-## Installation
-
-1. Drop the `.jar` into your server `mods/` folder.
-2. Start the server. The mod creates `config/ipwl.json` automatically.
-3. Add yourself as an IPWL admin (see below) and start managing players.
-
-> **No OP required.** IPWL uses its own admin list - OP status is completely separate.
-
----
-
-## Admin Setup
-
-IPWL has its own permission system. Only players listed as IPWL admins can run any `/ipwl`, `/lockdown`, `/seen`, or `/connections` command. The server console always has full access.
-
-```
-/ipwl admin add <player>     - Grant IPWL access (saved to config immediately)
-/ipwl admin remove <player>  - Revoke access instantly, refreshes their command tree
-/ipwl admin list             - Show all current IPWL admins
-```
-
-When an admin is removed they lose tab-complete and command execution immediately without needing to rejoin.
-
----
-
-## Whitelist Commands
-
-```
-/ipwl add <player>           - Allow player from any IP
-/ipwl add <player> <ip>      - Allow player from a specific IP
-/ipwl addip <player> <ip>    - Add a second allowed IP to an existing player
-/ipwl removeip <player> <ip> - Remove one specific IP from a player
-/ipwl remove <player>        - Remove player entirely and kick them if online
-/ipwl list                   - Show all whitelisted players and their IPs
-/ipwl reload                 - Reload config and whitelist from disk
-```
-
-**IP formats supported:**
-- Exact: `192.168.1.5`
-- Wildcard suffix: `192.168.1.*` (matches any IP starting with that prefix)
-- CIDR notation: `192.168.1.0/24` (works for both IPv4 and IPv6)
-- Any IP: `*` (player can join from anywhere)
-
----
-
-## Temporary Access
-
-```
-/ipwl tempadd <player> <ip> <duration>
-```
-
-Grants access for a limited time without modifying the permanent whitelist. Duration examples: `30m`, `2h`, `1d`, `3600s`. When the time expires, all online admins are notified automatically.
-
----
-
-## IP Bans
-
-```
-/ipwl banip <ip>       - Permanently ban an IP (blocks all accounts from it)
-/ipwl unbanip <ip>     - Lift a permanent ban
-/ipwl banip list       - Show all permanently banned IPs
-```
-
-Permanent bans are saved to `config/ipwl.json` and survive server restarts.
-
----
-
-## Security Tools
-
-```
-/lockdown on     - Block all new connections immediately (admins still allowed)
-/lockdown off    - Resume normal operation
-/seen <player>   - Show last known IP and timestamp for a player
-/connections     - List all currently active connections
-/security status - Show live security stats (blocked, allowed, temp bans, etc.)
-```
-
----
-
-## Unknown Player Alerts
-
-When someone tries to join and is not on the whitelist, every online admin receives a chat message with two clickable buttons:
-
-- **[Accept]** - runs `/ipwl add <player> <ip>` instantly
-- **[Ban IP]** - runs `/ipwl banip <ip>` instantly
-
-At the same time, the server console prints a clearly visible block:
-
-```
-[IPWL] ====================================================
-[IPWL]   !! UNKNOWN CONNECTION ATTEMPT !!
-[IPWL] ====================================================
-[IPWL]   Name   : Steve
-[IPWL]   IP     : 192.168.1.100
-[IPWL]   To add : /ipwl add Steve 192.168.1.100
-[IPWL]   To ban : /ipwl banip 192.168.1.100
-[IPWL] ====================================================
-```
-
-All admin actions (accept, ban, remove) are broadcast to every online admin so no one acts on stale information.
-
----
-
-## Bruteforce & Rate Limiting
-
-The mod automatically detects and blocks abusive connection patterns:
-
-| Pattern | Action |
+| Feature | What it does |
 |---|---|
-| Same IP tries 3+ different usernames within 60 seconds | **1-hour ban** (bot / credential stuffing) |
-| Same IP hammers the server too fast (rate limit threshold) | **5-minute ban** (configurable) |
-| Permanent ban in config | Blocked forever |
-
-Both ban types are enforced before authentication completes.
+| **Auto-learn** | A new name is bound to the IP it first joins from, if that IP is inside a trusted range (Radmin `26.0.0.0/8` and Tailscale `100.64.0.0/10` by default). No `/ipwl add` needed. Whoever arrives first owns the name. |
+| **Open mode** | `allowUnlistedNames`: names that are not on the list can join from trusted ranges without being bound to an IP. Used only when auto-learn is off. |
+| **Self-service `/lockip`** | Every player can lock their own name to their current IP, and add, list and remove their own IPs (`/lockip list\|add\|remove`). Limited to trusted ranges and `maxIpsPerPlayer`. Never touches other people's names. |
+| **Personal kick message `/lockmsg`** | The owner of a locked name chooses what an impostor sees when they try to join as them. |
+| **Custom kick messages** | Separate, editable texts for: name not on the list, locked name from the wrong IP, too many connections. |
+| **Live config by command** | `/ipwl config`, `/ipwl range`, `/ipwl msg` change settings, trusted ranges and messages while the server runs. No restart, no editing JSON. |
+| **Intruder alert with [Accept]** | When a locked name tries to join from another IP, admins get a chat and console alert with a one-click **[Accept]** that adds that IP. |
+| **Blocked-attempts history** | `/ipwl blocked [count]` shows the latest blocked attempts (time, name, IP, reason). Everything is also written to `config/ipwl_blocked.log`. |
+| **Numbered list and Tab-complete** | `/ipwl list` shows one player per block with numbered IPs; `removeip` accepts the number; names and IPs complete with Tab. |
+| **Connection-slot fix** | Fixes a bug in the original where logins that never reached the game (timeouts, crashes) kept a connection slot forever and locked an IP out until restart. Slots now expire. |
+| **Saner defaults** | `maxConnectionsPerIp` 2 -> 5 (old configs are migrated once), brute-force threshold 3 -> 5 names per minute, both configurable. |
+| **Hardened config** | An empty or corrupt `ipwl.json` no longer stops the server (it is kept as `.broken` and defaults are used); saving is atomic. |
 
 ---
 
-## Logging
+## Quick start
+
+1. Put the `.jar` in the server `mods/` folder and start the server. `config/ipwl.json` is created.
+2. Make yourself an IPWL admin from the console: `ipwl admin add <your name>` (server operators also have access).
+3. Pick how players get in:
+   - **Everything automatic:** `ipwl config autoLearn true`
+   - **Open for the VPN ranges, no binding:** `ipwl config allowUnlistedNames true`
+   - **Manual, strict:** leave both off and use `/ipwl add <player> <ip>`.
+4. Check the trusted ranges with `/ipwl range list` and adjust with `/ipwl range add|remove <cidr>`. If the host plays from the same machine as the server, add them with `/ipwl add <name> 127.0.0.1`.
+
+> Auto-learn and open mode only trust IPs inside `autoLearnRanges`. Keep the server reachable only through the VPN: an IP outside those ranges is never trusted and stays blocked.
+
+---
+
+## Commands
+
+### For every player
 
 ```
-/ipwl logs verbose   - Log all attempts, retries, and debug info
-/ipwl logs silent    - Log only kicks and critical security events (default)
+/lockip                  Lock your name to the IP you are connected from
+/lockip list             Show the IPs your name is locked to (numbered)
+/lockip add <ip>         Add another IP (plain IPv4, inside a trusted range)
+/lockip remove <n|ip>    Remove an IP by number or address (never your current one, never the last one)
+/lockmsg <text>          Set the message an impostor sees (max 100 characters, & colour codes)
+/lockmsg clear           Go back to the server's default message
 ```
 
-The console always shows unknown-player alerts and bruteforce detections regardless of log level.
+### For admins (OP or IPWL admin; the console always works)
+
+```
+/ipwl add <player> [ip]            Allow a player (any IP if omitted)
+/ipwl addip <player> <ip>          Add one more allowed IP
+/ipwl removeip <player> <n|ip>     Remove an IP by list number or address
+/ipwl remove <player>              Remove the player entirely and kick them
+/ipwl list                         Numbered list of players and IPs
+/ipwl tempadd <player> <ip> <dur>  Temporary access (30m, 2h, 1d)
+/ipwl banip <ip> | unbanip <ip>    Permanent IP ban / unban
+/ipwl blocked [count]              Latest blocked attempts (default 10, max 50)
+/ipwl config [option] [value]      List or change any numeric/boolean option live
+/ipwl range list|add|remove <cidr> Trusted ranges for auto-learn and open mode
+/ipwl msg list|show|set|reset <key> [text]   Edit kick/alert messages live
+/ipwl admin add|remove|list        Manage IPWL admins
+/ipwl reload                       Reload files from disk
+/lockdown on|off                   Block all new connections except admins
+/seen <player>                     Last IP and time of a player
+/connections                       Active connections
+/security status                   Live security statistics
+```
+
+**IP formats:** exact `192.168.1.5`, wildcard `192.168.1.*`, CIDR `192.168.1.0/24` (IPv4 and IPv6), any `*`. Players using `/lockip add` are limited to plain IPv4 addresses.
+
+---
+
+## Messages
+
+Each block has its own text, editable in-game with `/ipwl msg set <key> <text>` (use `&c` style colour codes) and stored in `config/ipwl-lang.json`:
+
+| Key | When it is shown |
+|---|---|
+| `ipwl.disconnect.not_whitelisted` | The name is not allowed (default) |
+| `ipwl.disconnect.wrong_ip` | The name is locked to other IPs (only used if you customise it) |
+| `ipwl.disconnect.max_connections` | The IP reached `maxConnectionsPerIp` |
+
+For a locked name, the owner's `/lockmsg` wins over the server texts. Use `/ipwl msg list` to see all keys and `/ipwl msg reset <key>` to restore a default.
+
+---
+
+## Protection pipeline
+
+Every login is checked at `ServerboundHelloPacket`, before authentication:
+
+1. Lockdown mode
+2. Permanent IP ban
+3. Temporary ban
+4. Brute force: `bruteForceNameThreshold` different names from one IP within a minute -> ban for `bruteForceBanMs` (default 5 names, 1 hour)
+5. Rate limit
+6. Duplicate login of the same name
+7. Whitelist check (including auto-learn, open mode and the intruder alert)
+8. Max connections per IP (`maxConnectionsPerIp`, 0 = unlimited)
+
+Every block from these steps is recorded in the blocked-attempts history.
 
 ---
 
 ## Configuration
 
-Located at `config/ipwl.json`. Created automatically on first run.
+`config/ipwl.json`, created on first run. Most options can be changed live with `/ipwl config`.
 
-| Field | Default | Description |
+| Option | Default | Description |
 |---|---|---|
-| `maxConnectionsPerIp` | `2` | Max simultaneous sessions from one IP |
-| `rateLimitWindowMs` | `1000` | Minimum ms between connections from same IP |
-| `maxFailuresBeforeTempBan` | `5` | Rate limit failures before 5-min temp ban |
-| `tempBanDurationMs` | `300000` | Single-name temp ban duration (ms) |
-| `enableRateLimit` | `true` | Toggle rate limiting |
-| `enableDuplicateCheck` | `true` | Block duplicate logins for the same username |
-| `enableJoinAlerts` | `true` | Send admin alerts for unknown players |
-| `alertCooldownMs` | `30000` | Minimum ms between alerts for the same IP |
-| `verboseLogging` | `false` | Mirrors `/ipwl logs verbose` |
-| `allowWildcardIps` | `true` | Allow `*` as a wildcard IP entry |
-| `allowSubnetPatterns` | `true` | Allow `192.168.1.*` style patterns |
-| `admins` | `[]` | List of IPWL admin usernames |
-| `bannedIps` | `[]` | Permanently banned IPs |
+| `autoLearn` | `false` | Bind new names to their first IP when it is in a trusted range |
+| `autoLearnRanges` | `26.0.0.0/8`, `100.64.0.0/10` | Trusted CIDR ranges |
+| `autoLearnMaxNamesPerIp` | `1` | Max names per IP for learning and `/lockip add` |
+| `allowUnlistedNames` | `false` | Open mode (only when `autoLearn` is off) |
+| `allowSelfLock` | `true` | Players may use `/lockip` |
+| `maxIpsPerPlayer` | `5` | IPs a player may hold through `/lockip add` |
+| `allowPlayerMessages` | `true` | Players may use `/lockmsg` |
+| `maxConnectionsPerIp` | `5` | Players in game plus logins in progress per IP; `0` = no limit |
+| `loginPendingTimeoutMs` | `60000` | A login that never reaches the game frees its slot after this |
+| `bruteForceNameThreshold` | `5` | Different names per minute before a ban |
+| `bruteForceBanMs` | `3600000` | Length of that ban |
+| `logBlockedToFile` | `true` | Write blocked attempts to `config/ipwl_blocked.log` (rotates at about 1 MB) |
+| `blockedHistorySize` | `100` | Attempts kept for `/ipwl blocked` (10-1000) |
+| `rateLimitWindowMs`, `maxFailuresBeforeTempBan`, `tempBanDurationMs`, `enableRateLimit`, `enableDuplicateCheck` | see docs | Original rate-limit and duplicate-login settings |
+| `enableJoinAlerts`, `alertCooldownMs` | `true`, `30000` | Admin alerts |
+| `admins`, `bannedIps`, `verboseLogging` | | IPWL admins, permanent bans, extra logging |
 
----
+The full table is in [docs.md](docs.md).
 
-## Data Files
+## Data files
 
 | File | Contents |
 |---|---|
-| `config/ipwl.json` | All settings, admin list, permanent IP bans |
+| `config/ipwl.json` | Settings, IPWL admins, permanent IP bans |
 | `config/ipwl_whitelist.json` | Player -> IP mappings |
-| `config/ipwl-stats.json` | Persistent connection statistics (survives restarts) |
-| `config/ipwl-seen.json` | Last-seen data for `/seen` command |
-| `config/ipwl-lang.json` | Optional message overrides (no rebuild needed) |
-
-To customise any in-game message, create `config/ipwl-lang.json` on the server and add only the keys you want to change. This file takes priority over the built-in strings.
+| `config/ipwl_blocked.log` | Blocked attempts: `time \| name \| ip \| reason` |
+| `config/ipwl_player_messages.json` | Personal `/lockmsg` texts |
+| `config/ipwl-lang.json` | Message overrides |
+| `config/ipwl-stats.json`, `config/ipwl-seen.json` | Statistics and last-seen data |
 
 ---
 
-## How It Works (Brief)
+## Supported versions
 
-Every login attempt is intercepted at `ServerboundHelloPacket` - the very first packet a client sends - before Mojang authentication starts. The checks run in this order:
+| Minecraft | Jar | Status |
+|---|---|---|
+| **26.3** | `ipwhitelist-<version>-mc26.3.jar` | Supported |
+| **26.4 / 26.4.1** | `ipwhitelist-<version>-mc26.4.jar` | Target added; its compatibility layer is written from the Fabric porting notes and is not yet confirmed to compile. One jar is meant to cover 26.4 and the 26.4.1 hotfix |
 
-1. Lockdown mode -> block non-admins
-2. Permanent IP ban -> block
-3. Temp ban (rate limit or bruteforce escalation) -> block
-4. Bruteforce detection (3+ names from same IP in 60s) -> 1-hour ban
-5. Rate limit (too fast) -> block, escalate to temp ban after threshold
-6. Duplicate login check -> block
-7. Whitelist IP check -> block + fire admin alert if not listed
-8. Max connections per IP -> block
-9. Allow - secondary async re-verification runs post-join as a safety net
+How it works: everything that does not depend on the Minecraft version (whitelist, auto-learn, alerts, block log, config, messages, login mixin) is shared. The few things that differ between versions (command argument types, permission checks, tab-completion plumbing) live in one small class per version, `src/mc<version>/java/com/danz/ipwl/compat/Cmd.java`. Versions of Minecraft, Loader and Fabric API are in `versions/<version>.properties`.
+
+To support a new Minecraft version: add `versions/<mc>.properties`, add `src/mc<mc>/java/com/danz/ipwl/compat/Cmd.java`, and add a line to the matrix in `.github/workflows/build.yml`.
+
+## Building
+
+GitHub Actions (`.github/workflows/build.yml`) builds every version on each push, as separate jobs: a failing version never blocks the others. Open the run and download the artifact of the version you need (`ipwl-mc26.3-...`).
+
+To build locally (JDK 25; Gradle 9.5.1 for 26.3, 9.8.0 for 26.4):
+
+```bash
+git clone https://github.com/forkerrr/ipwl.git
+cd ipwl
+./gradlew build                # 26.3 (default)
+gradle build -Pmc=26.4         # 26.4, with Gradle 9.8.0 installed
+```
+
+The jar ends up in `build/libs/`.
+
+## Credits and license
+
+Original mod by [Dany0443](https://github.com/Dany0443/ipwl). This fork adds the features above and is distributed under the same **GPL-3.0** license. See [CONTRIBUTING.md](CONTRIBUTING.md) for the commit convention.

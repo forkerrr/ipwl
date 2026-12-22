@@ -1,7 +1,15 @@
 plugins {
-    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'net.fabricmc.fabric-loom'
     id 'maven-publish'
 }
+
+// One source tree, one jar per Minecraft version: -Pmc=26.3 (default) or -Pmc=26.4.
+// Versions of Minecraft, Loader and Fabric API live in versions/<mc>.properties; code that differs
+// between Minecraft versions lives in src/mc<mc>/java.
+def mc = findProperty('mc') ?: '26.3'
+def vp = new Properties()
+file("versions/${mc}.properties").withInputStream { vp.load(it) }
+def minecraftVersion = vp.getProperty('minecraft_version')
 
 version = project.mod_version
 group = project.maven_group
@@ -11,17 +19,25 @@ repositories {
 }
 
 dependencies {
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    minecraft "com.mojang:minecraft:${minecraftVersion}"
+    implementation "net.fabricmc:fabric-loader:${vp.getProperty("loader_version")}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${vp.getProperty("fabric_api_version")}"
+}
+
+sourceSets {
+    main {
+        java.srcDir "src/mc${mc}/java"
+    }
 }
 
 processResources {
     def version = project.version
+    def mcRange = vp.getProperty('minecraft_range')
     inputs.property "version", version
+    inputs.property "mcRange", mcRange
 
     filesMatching("fabric.mod.json") {
-        expand "version": version
+        expand "version": version, "minecraft_range": mcRange
     }
 }
 
@@ -39,9 +55,9 @@ java {
 }
 
 tasks.named("jar") {
-    archiveFileName = "ipwhitelist-${project.version}-mc${project.minecraft_version}.jar"
+    archiveFileName = "ipwhitelist-${project.version}-mc${minecraftVersion}.jar"
 }
 
 tasks.named("sourcesJar") {
-    archiveFileName = "ipwhitelist-${project.version}-mc${project.minecraft_version}-sources.jar"
+    archiveFileName = "ipwhitelist-${project.version}-mc${minecraftVersion}-sources.jar"
 }

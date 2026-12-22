@@ -17,7 +17,10 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public class SecurityManager {
     private final Map<String, RateLimitData>      rateLimitMap      = new ConcurrentHashMap<>();
+    /** Players currently in the game, per IP. */
     private final Map<String, AtomicInteger>       connectionCounts  = new ConcurrentHashMap<>();
+    /** Logins in progress, per IP (timestamps). They expire, so a login that dies halfway cannot hold a slot forever. */
+    private final Map<String, Deque<Long>>         pendingLogins     = new ConcurrentHashMap<>();
     private final Set<String>                      tempBannedIps     = ConcurrentHashMap.newKeySet();
 
     /**
@@ -68,12 +71,13 @@ public class SecurityManager {
         // Record this name (overwriting keeps the latest timestamp, count stays stable)
         attempts.put(username.toLowerCase(), now);
 
-        if (attempts.size() >= BRUTEFORCE_NAME_THRESHOLD) {
+        if (attempts.size() >= IPWLMod.getConfig().getBruteForceNameThreshold()) {
+            long banMs = IPWLMod.getConfig().getBruteForceBanMs();
             String names = String.join(", ", attempts.keySet());
             IPWLMod.LOGGER.warn(
-                "[IPWL SECURITY] !! BRUTEFORCE DETECTED !! IP {} tried {} different names in {}s: [{}] - banned for 1 hour",
-                ip, attempts.size(), BRUTEFORCE_WINDOW_MS / 1000, names);
-            applyTempBan(ip, BRUTEFORCE_BAN_MS, "bruteforce (" + attempts.size() + " names in 1 min)");
+                "[IPWL SECURITY] !! BRUTEFORCE DETECTED !! IP {} tried {} different names in {}s: [{}] - banned for {} min",
+                ip, attempts.size(), BRUTEFORCE_WINDOW_MS / 1000, names, banMs / 60_000);
+            applyTempBan(ip, banMs, "bruteforce (" + attempts.size() + " names in 1 min)");
             ipUsernameWindow.remove(ip); // clear so the ban-expiry is a clean slate
             return false;
         }
@@ -106,15 +110,41 @@ public class SecurityManager {
     // Connection counting
     // -------------------------------------------------------------------------
 
-    public boolean addConnection(String ip) {
+    /**
+     * Called when a login starts (after the whitelist check). A slot is taken for the login in
+     * progress and handed over to the session by {@link #connectionEstablished}. If the login dies
+     * halfway (timeout, client crash) the slot is freed after {@code loginPendingTimeoutMs}.
+     * Returns false when the IP is at its limit. A limit of 0 or less means no limit.
+     */
+    public synchronized boolean addConnection(String ip) {
         int max = IPWLMod.getConfig().getMaxConnectionsPerIp();
         if (max <= 0) return true;
-        AtomicInteger count = connectionCounts.computeIfAbsent(ip, k -> new AtomicInteger(0));
-        if (count.incrementAndGet() > max) { count.decrementAndGet(); return false; }
+        long now = System.currentTimeMillis();
+        long ttl = IPWLMod.getConfig().getLoginPendingTimeoutMs();
+        Deque<Long> pending = pendingLogins.computeIfAbsent(ip, k -> new ArrayDeque<>());
+        pending.removeIf(t -> now - t > ttl);
+        AtomicInteger sessions = connectionCounts.get(ip);
+        int inGame = sessions == null ? 0 : sessions.get();
+        if (inGame + pending.size() >= max) {
+            if (pending.isEmpty()) pendingLogins.remove(ip);
+            return false;
+        }
+        pending.addLast(now);
         return true;
     }
 
-    public void removeConnection(String ip) {
+    /** The login finished and the player is in the game (JOIN event): the slot becomes a session. */
+    public synchronized void connectionEstablished(String ip) {
+        Deque<Long> pending = pendingLogins.get(ip);
+        if (pending != null) {
+            pending.pollFirst();
+            if (pending.isEmpty()) pendingLogins.remove(ip);
+        }
+        connectionCounts.computeIfAbsent(ip, k -> new AtomicInteger(0)).incrementAndGet();
+    }
+
+    /** The player left the game (DISCONNECT event). */
+    public synchronized void removeConnection(String ip) {
         AtomicInteger count = connectionCounts.get(ip);
         if (count != null && count.decrementAndGet() <= 0) connectionCounts.remove(ip);
     }

@@ -1,4 +1,11 @@
 pluginManagement {
+    // Loom's version depends on the Minecraft version being built (versions/<mc>.properties)
+    def mc = settings.providers.gradleProperty("mc").getOrElse("26.3")
+    def vp = new Properties()
+    new File(settings.settingsDir, "versions/${mc}.properties").withInputStream { vp.load(it) }
+    plugins {
+        id 'net.fabricmc.fabric-loom' version vp.getProperty('loom_version')
+    }
     repositories {
         maven { url = "https://maven.fabricmc.net/" }
         gradlePluginPortal()

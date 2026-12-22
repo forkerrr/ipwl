@@ -1,17 +1,22 @@
 package com.danz.ipwl.commands;
 
+import java.util.ArrayList;
 import com.danz.ipwl.IPWLMod;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.manager.PlayerMessages;
+import com.danz.ipwl.manager.WhitelistManager.SelfIpOutcome;
+import com.danz.ipwl.manager.WhitelistManager.SelfIpResult;
 import com.danz.ipwl.manager.WhitelistManager.SelfLockResult;
+import com.danz.ipwl.compat.Cmd;
+import com.danz.ipwl.compat.Suggester;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.net.InetSocketAddress;
+import java.util.List;
 
 /**
  * Commands that EVERY player can use (no permission required), and that only ever act on
@@ -25,15 +30,35 @@ public final class PlayerCommands {
 
     private PlayerCommands() {}
 
+    /** Tab-completion for /lockip remove: the numbers and IPs of the caller's own name. */
+    private static final Suggester OWN_IPS = c -> {
+        var wm = IPWLMod.getWhitelistManager();
+        List<String> out = new ArrayList<>();
+        if (wm != null && c.source().getEntity() instanceof ServerPlayer p) {
+            List<String> ips = wm.getPlayerIpList(p.getGameProfile().name());
+            for (int i = 0; i < ips.size(); i++) out.add(String.valueOf(i + 1));
+            out.addAll(ips);
+        }
+        return out;
+    };
+
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("lockip")
-            .executes(PlayerCommands::lockIp));
+            .executes(PlayerCommands::lockIp)
+            .then(Commands.literal("list")
+                .executes(PlayerCommands::listIps))
+            .then(Commands.literal("add")
+                .then(Commands.argument("ip", Cmd.word())
+                    .executes(PlayerCommands::addIp)))
+            .then(Commands.literal("remove")
+                .then(Commands.argument("ip", Cmd.word()).suggests(Cmd.provider(OWN_IPS))
+                    .executes(PlayerCommands::removeIp))));
 
         dispatcher.register(Commands.literal("lockmsg")
             .executes(PlayerCommands::showMessage)
             .then(Commands.literal("clear")
                 .executes(PlayerCommands::clearMessage))
-            .then(Commands.argument("text", StringArgumentType.greedyString())
+            .then(Commands.argument("text", Cmd.greedy())
                 .executes(PlayerCommands::setMessage)));
     }
 
@@ -73,6 +98,69 @@ public final class PlayerCommands {
                 || result == SelfLockResult.ALREADY_THIS_IP) ? 1 : 0;
     }
 
+    private static ServerPlayer playerOrNull(CommandSourceStack source) {
+        if (source.getEntity() instanceof ServerPlayer player) return player;
+        IPWLMod.sendFeedback(source, "Only players can use this command.");
+        return null;
+    }
+
+    private static int listIps(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = playerOrNull(ctx.getSource());
+        if (player == null) return 0;
+        String name = player.getGameProfile().name();
+        var wm = IPWLMod.getWhitelistManager();
+        if (!wm.hasPlayer(name)) {
+            IPWLMod.sendFeedback(ctx.getSource(), IPWLMessages.get("ipwl.lockip.list_none"));
+            return 0;
+        }
+        IPWLMod.sendFeedback(ctx.getSource(), IPWLMessages.fmt("ipwl.lockip.list_header", name));
+        int n = 1;
+        for (String ip : wm.getPlayerIpList(name)) {
+            String shown = ip.equals("*") ? "* (any IP)" : ip;
+            IPWLMod.sendFeedback(ctx.getSource(), IPWLMessages.fmt("ipwl.cmd.whitelist_ip_line", n++, shown));
+        }
+        return 1;
+    }
+
+    private static int addIp(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = playerOrNull(ctx.getSource());
+        if (player == null) return 0;
+        String name = player.getGameProfile().name();
+        SelfIpOutcome out = IPWLMod.getWhitelistManager()
+                .selfAddIp(name, Cmd.getString(ctx, "ip"));
+        IPWLMod.sendFeedback(ctx.getSource(), IPWLMessages.fmt(selfIpKey(out.result()), name, out.ip()));
+        return out.result() == SelfIpResult.ADDED ? 1 : 0;
+    }
+
+    private static int removeIp(CommandContext<CommandSourceStack> ctx) {
+        ServerPlayer player = playerOrNull(ctx.getSource());
+        if (player == null) return 0;
+        String name = player.getGameProfile().name();
+        SelfIpOutcome out = IPWLMod.getWhitelistManager()
+                .selfRemoveIp(name, ipOf(player), Cmd.getString(ctx, "ip"));
+        IPWLMod.sendFeedback(ctx.getSource(), IPWLMessages.fmt(selfIpKey(out.result()), name, out.ip()));
+        return out.result() == SelfIpResult.REMOVED ? 1 : 0;
+    }
+
+    private static String selfIpKey(SelfIpResult result) {
+        return switch (result) {
+            case ADDED           -> "ipwl.lockip.ip_added";
+            case REMOVED         -> "ipwl.lockip.ip_removed";
+            case NOT_LOCKED      -> "ipwl.lockip.ip_not_locked";
+            case HAS_ANY         -> "ipwl.lockip.ip_has_any";
+            case INVALID_IP      -> "ipwl.lockip.ip_invalid";
+            case OUT_OF_RANGE    -> "ipwl.lockip.ip_out_of_range";
+            case ALREADY_THERE   -> "ipwl.lockip.ip_already";
+            case IP_FULL         -> "ipwl.lockip.ip_full";
+            case TOO_MANY_IPS    -> "ipwl.lockip.ip_too_many";
+            case NOT_FOUND       -> "ipwl.lockip.ip_not_found";
+            case IS_CURRENT_IP   -> "ipwl.lockip.ip_current";
+            case LAST_IP         -> "ipwl.lockip.ip_last";
+            case PROTECTED_ENTRY -> "ipwl.lockip.ip_protected";
+            case DISABLED        -> "ipwl.lockip.disabled";
+        };
+    }
+
     /** Returns the caller's name if /lockmsg may be used, otherwise tells why and returns null. */
     private static String messageOwner(CommandSourceStack source) {
         if (!(source.getEntity() instanceof ServerPlayer player)) {
@@ -106,7 +194,7 @@ public final class PlayerCommands {
     private static int setMessage(CommandContext<CommandSourceStack> ctx) {
         String name = messageOwner(ctx.getSource());
         if (name == null) return 0;
-        String stored = PlayerMessages.set(name, StringArgumentType.getString(ctx, "text"));
+        String stored = PlayerMessages.set(name, Cmd.getString(ctx, "text"));
         if (stored == null) {
             IPWLMod.sendFeedback(ctx.getSource(), IPWLMessages.get("ipwl.lockmsg.cleared"));
         } else {

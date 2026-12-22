@@ -266,6 +266,98 @@ public class WhitelistManager {
         return current == null ? SelfLockResult.LOCKED : SelfLockResult.REPLACED_ANY;
     }
 
+    public enum SelfIpResult {
+        ADDED, REMOVED, NOT_LOCKED, HAS_ANY, INVALID_IP, OUT_OF_RANGE, ALREADY_THERE,
+        IP_FULL, TOO_MANY_IPS, NOT_FOUND, IS_CURRENT_IP, LAST_IP, PROTECTED_ENTRY, DISABLED
+    }
+
+    /** Outcome of /lockip add|remove, with the IP that was acted on (used in messages). */
+    public record SelfIpOutcome(SelfIpResult result, String ip) {}
+
+    /** Plain dotted IPv4 -> normalized text (no leading zeros), or null. Never does a DNS lookup. */
+    static String normalizeIpv4(String raw) {
+        if (raw == null) return null;
+        String[] parts = raw.trim().split("\\.", -1);
+        if (parts.length != 4) return null;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 4; i++) {
+            String p = parts[i];
+            if (p.isEmpty() || p.length() > 3 || !p.chars().allMatch(c -> c >= '0' && c <= '9')) return null;
+            int v = Integer.parseInt(p);
+            if (v > 255) return null;
+            if (i > 0) sb.append('.');
+            sb.append(v);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * /lockip add &lt;ip&gt;: the owner of a locked name adds one more IP to it. Only plain IPv4 inside a
+     * trusted range, within the per-player and per-IP limits.
+     */
+    public synchronized SelfIpOutcome selfAddIp(String username, String rawIp) {
+        var cfg = IPWLMod.getConfig();
+        if (cfg == null || !cfg.isAllowSelfLock()) return new SelfIpOutcome(SelfIpResult.DISABLED, rawIp);
+        String name = username == null ? "" : username.trim();
+        String key = name.toLowerCase();
+        Set<String> current = whitelist.get(key);
+        if (current == null) return new SelfIpOutcome(SelfIpResult.NOT_LOCKED, rawIp);
+        if (current.contains("*")) return new SelfIpOutcome(SelfIpResult.HAS_ANY, rawIp);
+        String ip = normalizeIpv4(rawIp);
+        if (ip == null) return new SelfIpOutcome(SelfIpResult.INVALID_IP, rawIp);
+        if (!isTrustedRange(ip)) return new SelfIpOutcome(SelfIpResult.OUT_OF_RANGE, ip);
+        if (current.contains(ip)) return new SelfIpOutcome(SelfIpResult.ALREADY_THERE, ip);
+        if (current.size() >= cfg.getMaxIpsPerPlayer()) return new SelfIpOutcome(SelfIpResult.TOO_MANY_IPS, ip);
+        int namesOnIp = 0;
+        for (Map.Entry<String, Set<String>> e : whitelist.entrySet()) {
+            if (!e.getKey().equals(key) && e.getValue().contains(ip)) namesOnIp++;
+        }
+        if (namesOnIp >= cfg.getAutoLearnMaxNamesPerIp()) return new SelfIpOutcome(SelfIpResult.IP_FULL, ip);
+
+        current.add(ip);
+        save();
+        IPWLMod.LOGGER.info("[IPWL] Self-service: {} added IP {}", name, ip);
+        String msg = IPWLMessages.fmt("ipwl.lockip.notice_add", name, ip);
+        var server = IPWLMod.getServer();
+        if (server != null) server.execute(() -> notifyAdmins(msg));
+        return new SelfIpOutcome(SelfIpResult.ADDED, ip);
+    }
+
+    /**
+     * /lockip remove &lt;n|ip&gt;: the owner removes one of their own IPs (by list number or by IP).
+     * Never the IP they are connected from, never the last one, never an admin-made pattern.
+     */
+    public synchronized SelfIpOutcome selfRemoveIp(String username, String currentIp, String target) {
+        var cfg = IPWLMod.getConfig();
+        if (cfg == null || !cfg.isAllowSelfLock()) return new SelfIpOutcome(SelfIpResult.DISABLED, target);
+        String name = username == null ? "" : username.trim();
+        Set<String> current = whitelist.get(name.toLowerCase());
+        if (current == null) return new SelfIpOutcome(SelfIpResult.NOT_LOCKED, target);
+
+        String ip;
+        if (target.matches("\\d{1,3}")) {
+            List<String> ordered = new ArrayList<>(current);
+            int idx = Integer.parseInt(target);
+            if (idx < 1 || idx > ordered.size()) return new SelfIpOutcome(SelfIpResult.NOT_FOUND, target);
+            ip = ordered.get(idx - 1);
+        } else {
+            ip = normalizeIpv4(target);
+            if (ip == null) return new SelfIpOutcome(SelfIpResult.INVALID_IP, target);
+        }
+        if (!current.contains(ip)) return new SelfIpOutcome(SelfIpResult.NOT_FOUND, ip);
+        if (normalizeIpv4(ip) == null) return new SelfIpOutcome(SelfIpResult.PROTECTED_ENTRY, ip);
+        if (ip.equals(currentIp)) return new SelfIpOutcome(SelfIpResult.IS_CURRENT_IP, ip);
+        if (current.size() <= 1) return new SelfIpOutcome(SelfIpResult.LAST_IP, ip);
+
+        current.remove(ip);
+        save();
+        IPWLMod.LOGGER.info("[IPWL] Self-service: {} removed IP {}", name, ip);
+        String msg = IPWLMessages.fmt("ipwl.lockip.notice_remove", name, ip);
+        var server = IPWLMod.getServer();
+        if (server != null) server.execute(() -> notifyAdmins(msg));
+        return new SelfIpOutcome(SelfIpResult.REMOVED, ip);
+    }
+
     /**
      * If auto-learn is enabled, {@code username} is not in the whitelist yet, {@code ip}
      * is inside one of the trusted ranges and the IP has not used up its name quota,

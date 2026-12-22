@@ -221,7 +221,7 @@ The main configuration file is stored at `config/ipwl.json`:
   "bannedIps": [
     "203.0.113.10"
   ],
-  "maxConnectionsPerIp": 2,
+  "maxConnectionsPerIp": 5,
   "rateLimitWindowMs": 1000,
   "maxFailuresBeforeTempBan": 5,
   "tempBanDurationMs": 300000,
@@ -243,7 +243,12 @@ The main configuration file is stored at `config/ipwl.json`:
 | `admins` | Array | `[]` | List of player usernames with full IPWL administrative access. |
 | `whitelist` | Object | `{}` | Map of usernames to arrays of allowed IP/CIDR/wildcard strings. |
 | `bannedIps` | Array | `[]` | List of permanently banned IP addresses. |
-| `maxConnectionsPerIp` | Integer | `2` | Maximum concurrent player sessions allowed from the same IP address. |
+| `maxConnectionsPerIp` | Integer | `5` | Maximum concurrent connections from the same IP (players in the game plus logins in progress). `0` = no limit. Old configs that still had the former default of `2` are raised to `5` once. |
+| `loginPendingTimeoutMs` | Long | `60000` | A login that never reaches the game frees its connection slot after this time, so a failed login cannot lock an IP. |
+| `bruteForceNameThreshold` | Integer | `5` | Different names from one IP within a minute before the IP is temp-banned. |
+| `bruteForceBanMs` | Long | `3600000` | How long that ban lasts. |
+| `logBlockedToFile` | Boolean | `true` | Append every blocked attempt to `config/ipwl_blocked.log` (rotated at about 1 MB). |
+| `blockedHistorySize` | Integer | `100` | How many blocked attempts are kept for `/ipwl blocked` (10-1000). |
 | `rateLimitWindowMs` | Long | `1000` | Minimum milliseconds required between connection handshakes from the same IP. |
 | `maxFailuresBeforeTempBan` | Integer | `5` | Number of rate limit violations before triggering an automated temporary ban. |
 | `tempBanDurationMs` | Long | `300000` | Duration (in milliseconds) for automated rate-limit temporary bans (5 minutes). |
@@ -253,7 +258,8 @@ The main configuration file is stored at `config/ipwl.json`:
 | `autoLearnRanges` | Array | `["26.0.0.0/8", "100.64.0.0/10"]` | CIDR ranges trusted for learning (Radmin VPN, Tailscale). |
 | `autoLearnMaxNamesPerIp` | Integer | `1` | Max names that may be learned on (or already bound to) a single IP. Extra names are refused and alert the admins. |
 | `allowUnlistedNames` | Boolean | `false` | Only when `autoLearn` is off: names that are not in the whitelist may join from a trusted range WITHOUT being bound to an IP. |
-| `allowSelfLock` | Boolean | `true` | Any player may run `/lockip` to bind their own name to their current IP. |
+| `allowSelfLock` | Boolean | `true` | Any player may run `/lockip` (and `/lockip add|remove|list`) to manage the IPs of their own name. |
+| `maxIpsPerPlayer` | Integer | `5` | Max IPs a player can have on their own name through `/lockip add`. |
 | `allowPlayerMessages` | Boolean | `true` | A player with a locked name may set the text intruders see (`/lockmsg`). |
 | `enableJoinAlerts` | Boolean | `true` | Sends interactive alerts to admins when unwhitelisted players connect. |
 | `alertCooldownMs` | Long | `30000` | Cooldown period between join alerts for the same IP to prevent chat spam. |
@@ -270,12 +276,17 @@ The main configuration file is stored at `config/ipwl.json`:
 
 **For every player (no permission needed):**
 - `/lockip` - lock my own name to the IP I am connected from (only if my name is not locked yet, my IP is in a trusted range and the IP has not used up `autoLearnMaxNamesPerIp`).
+- `/lockip list` - my allowed IPs, numbered. `/lockip add <ip>` - add another IPv4 (trusted range only, up to `maxIpsPerPlayer`, default 5). `/lockip remove <n|ip>` - remove one of mine; never the IP I am connected from, never my last one, never an admin-made pattern. Admins are notified of every change.
 - `/lockmsg <text>` - the text shown to anyone who tries to join with my name from a wrong IP (max 100 characters, `&c`-style colors). `/lockmsg` shows it, `/lockmsg clear` removes it. Needs a locked name.
 
 **For OPs / IPWL admins (applied immediately, no restart):**
 - `/ipwl config` lists every simple option; `/ipwl config <option> <value>` changes one (Tab completes names and values).
 - `/ipwl range list|add|remove <cidr>` edits the trusted ranges.
 - `/ipwl msg list|show|set|reset` customizes any message. The kick text for blocked players is `ipwl.disconnect.not_whitelisted`, e.g. `/ipwl msg set ipwl.disconnect.not_whitelisted &cYou are not on the list`. Overrides are saved in `config/ipwl-lang.json`; player messages in `config/ipwl_player_messages.json`.
+
+**Blocked attempts:** `/ipwl blocked [count]` (default 10, up to 50) lists the latest blocked attempts, newest first, with time, name, IP and the reason (not on the list, name locked to other IP, max connections, rate limit, brute force, ban, lockdown, duplicate). They are also appended to `config/ipwl_blocked.log` and reloaded when the server starts.
+
+**Messages per case:** `ipwl.disconnect.max_connections` is only for the connection limit. `ipwl.disconnect.wrong_ip` is for a name that is locked to another IP; while it is not customized, the general `ipwl.disconnect.not_whitelisted` text is shown. A player's own `/lockmsg` text always wins for their name.
 
 ## 11. Data Storage & Localization Files
 

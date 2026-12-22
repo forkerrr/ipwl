@@ -37,6 +37,8 @@ public class ConnectionEventHandler {
             }
 
             SecurityCommands.updatePlayerSeen(username, ip);
+            var security = IPWLMod.getSecurityManager();
+            if (security != null) security.connectionEstablished(ip);
             final String finalIp = ip;
 
             CompletableFuture.runAsync(() -> {

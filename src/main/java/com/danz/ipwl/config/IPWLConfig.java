@@ -15,7 +15,7 @@ public class IPWLConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final File CONFIG_FILE = FabricLoader.getInstance().getConfigDir().resolve("ipwl.json").toFile();
 
-    private int maxConnectionsPerIp = 2;
+    private int maxConnectionsPerIp = 5;
     private long rateLimitWindowMs = 1000;
     private int maxFailuresBeforeTempBan = 5;
     private long tempBanDurationMs = 300000;
@@ -45,6 +45,8 @@ public class IPWLConfig {
     private Set<String> autoLearnRanges = new HashSet<>(Set.of("26.0.0.0/8", "100.64.0.0/10"));
     /** Max different names that may be learned (or already bound) on a single IP. */
     private int autoLearnMaxNamesPerIp = 1;
+    /** Max IPs a player can have on their own name when using /lockip add. */
+    private int maxIpsPerPlayer = 5;
     /** When autoLearn is OFF: let names that are not in the whitelist in WITHOUT binding an IP (trusted ranges only). */
     private boolean allowUnlistedNames = false;
     /** Let any player run /lockip to bind their own name to their current IP. */
@@ -52,31 +54,75 @@ public class IPWLConfig {
     /** Let a player with a locked name set the message shown to someone who tries to join as them (/lockmsg). */
     private boolean allowPlayerMessages = true;
 
+    /** Config format version, used to migrate old defaults once (not editable by command). */
+    private int configVersion = 0;
+    private static final int CONFIG_VERSION = 2;
+    /** A login that never reaches the game holds its connection slot for at most this long (ms). */
+    private long loginPendingTimeoutMs = 60_000L;
+    /** Different names from one IP within a minute before it is banned as brute force. */
+    private int bruteForceNameThreshold = 5;
+    /** How long a brute-force ban lasts (ms). */
+    private long bruteForceBanMs = 3_600_000L;
+    /** Write every blocked attempt to config/ipwl_blocked.log. */
+    private boolean logBlockedToFile = true;
+    /** How many blocked attempts are kept for /ipwl blocked (10-1000). */
+    private int blockedHistorySize = 100;
+
     public static IPWLConfig load() {
         if (!CONFIG_FILE.exists()) {
             CONFIG_FILE.getParentFile().mkdirs();
             IPWLConfig config = new IPWLConfig();
+            config.configVersion = CONFIG_VERSION;
             config.save();
             return config;
         }
 
         try (FileReader reader = new FileReader(CONFIG_FILE)) {
             IPWLConfig loaded = GSON.fromJson(reader, IPWLConfig.class);
+            if (loaded == null) throw new IllegalStateException("configuration file is empty");
             // Null-guard collections in case the JSON predates these fields
             if (loaded.admins    == null) loaded.admins    = new HashSet<>();
             if (loaded.bannedIps == null) loaded.bannedIps = new HashSet<>();
             if (loaded.autoLearnRanges == null) loaded.autoLearnRanges = new HashSet<>();
+            // One-time migration: the old default of 2 connections per IP is too low once logins
+            // can fail halfway and players share VPN addresses.
+            if (loaded.configVersion < CONFIG_VERSION) {
+                if (loaded.maxConnectionsPerIp == 2) loaded.maxConnectionsPerIp = 5;
+                loaded.configVersion = CONFIG_VERSION;
+            }
             loaded.save(); // writes any newly added options into the file
             return loaded;
-        } catch (IOException e) {
-            IPWLMod.LOGGER.error("Failed to load configuration", e);
-            return new IPWLConfig();
+        } catch (IOException | RuntimeException e) {
+            // A broken file must never stop the server from starting: keep a copy and use defaults.
+            IPWLMod.LOGGER.error("Failed to load configuration - the file was kept as "
+                    + CONFIG_FILE.getName() + ".broken and defaults are used", e);
+            try {
+                java.nio.file.Files.move(CONFIG_FILE.toPath(),
+                        CONFIG_FILE.toPath().resolveSibling(CONFIG_FILE.getName() + ".broken"),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException ignored) { }
+            IPWLConfig fresh = new IPWLConfig();
+            fresh.configVersion = CONFIG_VERSION;
+            fresh.save();
+            return fresh;
         }
     }
 
-    public void save() {
-        try (FileWriter writer = new FileWriter(CONFIG_FILE)) {
-            GSON.toJson(this, writer);
+    /** Writes to a temporary file first, so a crash while saving cannot leave a half-written config. */
+    public synchronized void save() {
+        java.nio.file.Path target = CONFIG_FILE.toPath();
+        java.nio.file.Path tmp = target.resolveSibling(CONFIG_FILE.getName() + ".tmp");
+        try {
+            try (FileWriter writer = new FileWriter(tmp.toFile())) {
+                GSON.toJson(this, writer);
+            }
+            try {
+                java.nio.file.Files.move(tmp, target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             IPWLMod.LOGGER.error("Failed to save configuration", e);
         }
@@ -109,6 +155,12 @@ public class IPWLConfig {
     public boolean     isAutoLearn()               { return autoLearn; }
     public synchronized Set<String> getAutoLearnRanges() { return new HashSet<>(autoLearnRanges); }
     public int         getAutoLearnMaxNamesPerIp() { return Math.max(1, autoLearnMaxNamesPerIp); }
+    public int         getMaxIpsPerPlayer()        { return Math.max(1, maxIpsPerPlayer); }
+    public long        getLoginPendingTimeoutMs()  { return Math.max(1_000L, loginPendingTimeoutMs); }
+    public int         getBruteForceNameThreshold(){ return Math.max(2, bruteForceNameThreshold); }
+    public long        getBruteForceBanMs()        { return Math.max(1_000L, bruteForceBanMs); }
+    public boolean     isLogBlockedToFile()        { return logBlockedToFile; }
+    public int         getBlockedHistorySize()     { return Math.min(1000, Math.max(10, blockedHistorySize)); }
     public boolean     isAllowUnlistedNames()      { return allowUnlistedNames; }
     public boolean     isAllowSelfLock()           { return allowSelfLock; }
     public boolean     isAllowPlayerMessages()     { return allowPlayerMessages; }
@@ -127,6 +179,7 @@ public class IPWLConfig {
     // --- Live editing of simple options (/ipwl config) ---
     private static boolean isEditable(java.lang.reflect.Field f) {
         if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) return false;
+        if (f.getName().equals("configVersion")) return false;
         Class<?> t = f.getType();
         return t == boolean.class || t == int.class || t == long.class;
     }

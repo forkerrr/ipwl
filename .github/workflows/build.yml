@@ -20,8 +20,18 @@ permissions:
 
 jobs:
   build:
-    name: Compile mod jar (${{ github.ref_name }})
+    name: Compile for Minecraft ${{ matrix.mc }}
     runs-on: ubuntu-24.04
+    strategy:
+      # A failing version must not stop the other versions from producing their jar
+      fail-fast: false
+      matrix:
+        include:
+          # mc = versions/<mc>.properties ; gradle = Gradle version that Loom for that Minecraft needs
+          - mc: '26.3'
+            gradle: '9.5.1'
+          - mc: '26.4'
+            gradle: '9.8.0'
 
     steps:
       - name: Checkout repository
@@ -37,11 +47,13 @@ jobs:
           distribution: 'microsoft'
           cache: 'gradle'
 
-      - name: Make gradlew executable
-        run: chmod +x ./gradlew
+      - name: Setup Gradle ${{ matrix.gradle }}
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ matrix.gradle }}
 
-      - name: Compile mod with Gradle
-        run: ./gradlew build --no-daemon
+      - name: Compile mod with Gradle (Minecraft ${{ matrix.mc }})
+        run: gradle build --no-daemon -Pmc=${{ matrix.mc }}
 
       - name: Extract branch / ref name for artifact
         id: meta
@@ -53,7 +65,7 @@ jobs:
       - name: Upload compiled jar artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ipwl-${{ steps.meta.outputs.safe_ref }}
+          name: ipwl-mc${{ matrix.mc }}-${{ steps.meta.outputs.safe_ref }}
           path: |
             build/libs/*.jar
             !build/libs/*-sources.jar

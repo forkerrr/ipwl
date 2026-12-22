@@ -1,11 +1,14 @@
 package com.danz.ipwl.commands;
 
+import java.util.List;
+import java.util.ArrayList;
 import com.danz.ipwl.IPWLMod;
 import com.danz.ipwl.config.IPWLMessages;
+import com.danz.ipwl.manager.BlockLog;
+import com.danz.ipwl.compat.Cmd;
+import com.danz.ipwl.compat.Suggester;
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
-import com.mojang.brigadier.suggestion.SuggestionProvider;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 
@@ -26,53 +29,33 @@ public final class ConfigCommands {
 
     // --- Tab-completion ---------------------------------------------------------
 
-    private static final SuggestionProvider<CommandSourceStack> OPTION_NAMES = (ctx, builder) -> {
+    private static final Suggester OPTION_NAMES = c -> {
         var cfg = IPWLMod.getConfig();
-        if (cfg != null) {
-            String prefix = builder.getRemainingLowerCase();
-            for (String name : cfg.describeOptions().keySet()) {
-                if (name.toLowerCase().startsWith(prefix)) builder.suggest(name);
-            }
-        }
-        return builder.buildFuture();
+        return cfg == null ? List.of() : new ArrayList<>(cfg.describeOptions().keySet());
     };
 
-    private static final SuggestionProvider<CommandSourceStack> OPTION_VALUES = (ctx, builder) -> {
+    private static final Suggester OPTION_VALUES = c -> {
         var cfg = IPWLMod.getConfig();
-        if (cfg != null) {
-            try {
-                String option = StringArgumentType.getString(ctx, "option");
-                for (Map.Entry<String, String> e : cfg.describeOptions().entrySet()) {
-                    if (!e.getKey().equalsIgnoreCase(option)) continue;
-                    if (e.getValue().equals("true") || e.getValue().equals("false")) {
-                        builder.suggest("true");
-                        builder.suggest("false");
-                    } else {
-                        builder.suggest(e.getValue());
-                    }
+        String option = c.arg("option");
+        List<String> out = new ArrayList<>();
+        if (cfg != null && option != null) {
+            for (Map.Entry<String, String> e : cfg.describeOptions().entrySet()) {
+                if (!e.getKey().equalsIgnoreCase(option)) continue;
+                if (e.getValue().equals("true") || e.getValue().equals("false")) {
+                    out.add("true"); out.add("false");
+                } else {
+                    out.add(e.getValue());
                 }
-            } catch (Exception ignored) { }
-        }
-        return builder.buildFuture();
-    };
-
-    private static final SuggestionProvider<CommandSourceStack> MESSAGE_KEYS = (ctx, builder) -> {
-        String prefix = builder.getRemainingLowerCase();
-        for (String key : IPWLMessages.keys()) {
-            if (key.toLowerCase().startsWith(prefix)) builder.suggest(key);
-        }
-        return builder.buildFuture();
-    };
-
-    private static final SuggestionProvider<CommandSourceStack> RANGES = (ctx, builder) -> {
-        var cfg = IPWLMod.getConfig();
-        if (cfg != null) {
-            String prefix = builder.getRemainingLowerCase();
-            for (String range : cfg.getAutoLearnRanges()) {
-                if (range.toLowerCase().startsWith(prefix)) builder.suggest(range);
             }
         }
-        return builder.buildFuture();
+        return out;
+    };
+
+    private static final Suggester MESSAGE_KEYS = c -> new ArrayList<>(IPWLMessages.keys());
+
+    private static final Suggester RANGES = c -> {
+        var cfg = IPWLMod.getConfig();
+        return cfg == null ? List.of() : new ArrayList<>(cfg.getAutoLearnRanges());
     };
 
     // --- Registration -----------------------------------------------------------
@@ -80,25 +63,31 @@ public final class ConfigCommands {
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         // Same literal as WhitelistCommands: Brigadier merges the sub-commands into /ipwl.
         dispatcher.register(Commands.literal("ipwl")
-            .requires(IPWLMod::hasPermission)
+            .requires(Cmd.admin())
 
             // /ipwl config  |  /ipwl config <option>  |  /ipwl config <option> <value>
             .then(Commands.literal("config")
                 .executes(ConfigCommands::listOptions)
-                .then(Commands.argument("option", StringArgumentType.word()).suggests(OPTION_NAMES)
+                .then(Commands.argument("option", Cmd.word()).suggests(Cmd.provider(OPTION_NAMES))
                     .executes(ConfigCommands::showOption)
-                    .then(Commands.argument("value", StringArgumentType.word()).suggests(OPTION_VALUES)
+                    .then(Commands.argument("value", Cmd.word()).suggests(Cmd.provider(OPTION_VALUES))
                         .executes(ConfigCommands::setOption))))
+
+            // /ipwl blocked [count]  - the latest blocked attempts (also saved in config/ipwl_blocked.log)
+            .then(Commands.literal("blocked")
+                .executes(ctx -> showBlocked(ctx, 10))
+                .then(Commands.argument("count", Cmd.integer(1, 50))
+                    .executes(ctx -> showBlocked(ctx, Cmd.getInteger(ctx, "count")))))
 
             // /ipwl range list | add <cidr> | remove <cidr>
             .then(Commands.literal("range")
                 .then(Commands.literal("list")
                     .executes(ConfigCommands::listRanges))
                 .then(Commands.literal("add")
-                    .then(Commands.argument("cidr", StringArgumentType.greedyString())
+                    .then(Commands.argument("cidr", Cmd.greedy())
                         .executes(ConfigCommands::addRange)))
                 .then(Commands.literal("remove")
-                    .then(Commands.argument("cidr", StringArgumentType.greedyString()).suggests(RANGES)
+                    .then(Commands.argument("cidr", Cmd.greedy()).suggests(Cmd.provider(RANGES))
                         .executes(ConfigCommands::removeRange))))
 
             // /ipwl msg list | show <key> | set <key> <text> | reset <key>
@@ -106,14 +95,14 @@ public final class ConfigCommands {
                 .then(Commands.literal("list")
                     .executes(ConfigCommands::listMessages))
                 .then(Commands.literal("show")
-                    .then(Commands.argument("key", StringArgumentType.word()).suggests(MESSAGE_KEYS)
+                    .then(Commands.argument("key", Cmd.word()).suggests(Cmd.provider(MESSAGE_KEYS))
                         .executes(ConfigCommands::showMessage)))
                 .then(Commands.literal("set")
-                    .then(Commands.argument("key", StringArgumentType.word()).suggests(MESSAGE_KEYS)
-                        .then(Commands.argument("text", StringArgumentType.greedyString())
+                    .then(Commands.argument("key", Cmd.word()).suggests(Cmd.provider(MESSAGE_KEYS))
+                        .then(Commands.argument("text", Cmd.greedy())
                             .executes(ConfigCommands::setMessage))))
                 .then(Commands.literal("reset")
-                    .then(Commands.argument("key", StringArgumentType.word()).suggests(MESSAGE_KEYS)
+                    .then(Commands.argument("key", Cmd.word()).suggests(Cmd.provider(MESSAGE_KEYS))
                         .executes(ConfigCommands::resetMessage))))
         );
     }
@@ -133,7 +122,7 @@ public final class ConfigCommands {
     }
 
     private static int showOption(CommandContext<CommandSourceStack> ctx) {
-        String option = StringArgumentType.getString(ctx, "option");
+        String option = Cmd.getString(ctx, "option");
         for (Map.Entry<String, String> e : IPWLMod.getConfig().describeOptions().entrySet()) {
             if (e.getKey().equalsIgnoreCase(option)) {
                 say(ctx, e.getKey() + " = " + e.getValue());
@@ -145,8 +134,8 @@ public final class ConfigCommands {
     }
 
     private static int setOption(CommandContext<CommandSourceStack> ctx) {
-        String option = StringArgumentType.getString(ctx, "option");
-        String value = StringArgumentType.getString(ctx, "value");
+        String option = Cmd.getString(ctx, "option");
+        String value = Cmd.getString(ctx, "value");
         String error = IPWLMod.getConfig().setOption(option, value);
         if (error != null) {
             say(ctx, "Could not change " + option + ": " + error);
@@ -157,6 +146,22 @@ public final class ConfigCommands {
     }
 
     // --- /ipwl range ------------------------------------------------------------
+
+    // --- /ipwl blocked ----------------------------------------------------------
+
+    private static int showBlocked(CommandContext<CommandSourceStack> ctx, int count) {
+        var entries = BlockLog.latest(count);
+        if (entries.isEmpty()) {
+            say(ctx, "No blocked attempts recorded yet.");
+            return 1;
+        }
+        say(ctx, "=== Last " + entries.size() + " blocked attempts (newest first) ===");
+        for (BlockLog.Entry e : entries) {
+            say(ctx, "  " + e.time() + "  " + e.name() + " @ " + e.ip() + "  - " + e.reason());
+        }
+        say(ctx, "Full history: config/ipwl_blocked.log");
+        return 1;
+    }
 
     private static final java.util.regex.Pattern CIDR =
             java.util.regex.Pattern.compile("^[0-9a-fA-F:.]+(/\\d{1,3})?$");
@@ -173,7 +178,7 @@ public final class ConfigCommands {
     }
 
     private static int addRange(CommandContext<CommandSourceStack> ctx) {
-        String range = StringArgumentType.getString(ctx, "cidr").trim();
+        String range = Cmd.getString(ctx, "cidr").trim();
         if (!CIDR.matcher(range).matches()) {
             say(ctx, "Not a valid IP range. Example: 26.0.0.0/8");
             return 0;
@@ -185,7 +190,7 @@ public final class ConfigCommands {
     }
 
     private static int removeRange(CommandContext<CommandSourceStack> ctx) {
-        String range = StringArgumentType.getString(ctx, "cidr").trim();
+        String range = Cmd.getString(ctx, "cidr").trim();
         say(ctx, IPWLMod.getConfig().removeAutoLearnRange(range)
                 ? "Removed trusted range " + range
                 : range + " is not in the list.");
@@ -207,7 +212,7 @@ public final class ConfigCommands {
     }
 
     private static int showMessage(CommandContext<CommandSourceStack> ctx) {
-        String key = StringArgumentType.getString(ctx, "key");
+        String key = Cmd.getString(ctx, "key");
         String def = IPWLMessages.getDefault(key);
         if (def == null) {
             say(ctx, "Unknown message key: " + key);
@@ -219,8 +224,8 @@ public final class ConfigCommands {
     }
 
     private static int setMessage(CommandContext<CommandSourceStack> ctx) {
-        String key = StringArgumentType.getString(ctx, "key");
-        String text = StringArgumentType.getString(ctx, "text");
+        String key = Cmd.getString(ctx, "key");
+        String text = Cmd.getString(ctx, "text");
         String error = IPWLMessages.set(key, text);
         if (error != null) {
             say(ctx, error);
@@ -231,7 +236,7 @@ public final class ConfigCommands {
     }
 
     private static int resetMessage(CommandContext<CommandSourceStack> ctx) {
-        String key = StringArgumentType.getString(ctx, "key");
+        String key = Cmd.getString(ctx, "key");
         if (IPWLMessages.getDefault(key) == null) {
             say(ctx, "Unknown message key: " + key);
             return 0;
