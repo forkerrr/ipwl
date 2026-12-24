@@ -11,7 +11,8 @@
     "VisitorTrampleMixin",
     "VisitorEggStepMixin",
     "VisitorTriggerMixin",
-    "PasswordClickMixin"
+    "PasswordClickMixin",
+    "ConnectionAccessor"
   ],
   "injectors": {
     "defaultRequire": 1

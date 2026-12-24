@@ -3,6 +3,7 @@ package com.danz.ipwl.events;
 import com.danz.ipwl.IPWLMod;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.manager.*;
+import com.danz.ipwl.mixin.ConnectionAccessor;
 import net.fabricmc.fabric.api.networking.v1.ServerConfigurationConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.core.Holder;
@@ -62,7 +63,7 @@ public final class PasswordFlow {
     public static void register() {
         ServerConfigurationConnectionEvents.CONFIGURE.register((handler, server) -> {
             String name = handler.getOwner().name();
-            String ip = ip(handler.getRemoteAddress());
+            String ip = ip(address(handler));
             if (!PendingPasswords.contains(name, ip)) return;
             handler.addTask(new ConfigurationTask() {
                 @Override
@@ -105,7 +106,7 @@ public final class PasswordFlow {
         // Only connections that were actually asked for a password are listened to
         String name = waiting.get(handler);
         if (name == null) return;
-        String ip = ip(handler.getRemoteAddress());
+        String ip = ip(address(handler));
 
         if (id.equals(CANCEL)) {
             waiting.remove(handler);
@@ -229,6 +230,10 @@ public final class PasswordFlow {
                 new CommonDialogData(Component.literal(IPWLMessages.get(titleKey)), Optional.empty(), false, false,
                         DialogAction.CLOSE, body, inputs),
                 yes, no)));
+    }
+
+    private static SocketAddress address(ServerConfigurationPacketListenerImpl handler) {
+        return ((ConnectionAccessor) (Object) handler).ipwl$getConnection().getRemoteAddress();
     }
 
     private static String ip(SocketAddress address) {
