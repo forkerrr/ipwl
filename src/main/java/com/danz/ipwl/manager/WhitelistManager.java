@@ -263,7 +263,7 @@ public class WhitelistManager {
      * Names with power (game operators and IPWL admins). Open mode and auto-learn must never give
      * them to whoever types them: they only work once written in the whitelist with an IP.
      */
-    boolean isProtectedName(String name) {
+    public boolean isProtectedName(String name) {
         var cfg = IPWLMod.getConfig();
         if (cfg != null && cfg.isAdmin(name)) return true;
         var server = IPWLMod.getServer();

@@ -47,6 +47,12 @@ This is a fork of [Dany0443/ipwl](https://github.com/Dany0443/ipwl), built for *
 - On a shared IP, whoever joins first under a locked name can create its password (`/ipwl password reset`).
 - Visitors can still pick up stuck arrows and use `/me` and `/msg`.
 
+## Visitor IPs
+
+`/ipwl visitorip add <ip>` makes anyone from that IP a visitor, **even on an approved name**, and even with
+`visitorMode` off. They cannot use admin or operator accounts, set a password, or use `/lockip` and `/lockmsg`.
+Undo with `/ipwl visitorip remove <ip>`; see them with `/ipwl visitorip list`.
+
 ## Safety rules
 
 - Open mode and auto-learn never accept the name of a game operator or IPWL admin: write it in the

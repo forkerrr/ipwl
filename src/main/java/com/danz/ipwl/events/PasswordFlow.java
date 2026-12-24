@@ -68,6 +68,10 @@ public final class PasswordFlow {
             handler.addTask(new ConfigurationTask() {
                 @Override
                 public void start(Consumer<Packet<?>> sender) {
+                    if (Passwords.isLocked(ip)) {
+                        handler.disconnect(Component.literal(lockedText(ip)));
+                        return;
+                    }
                     waiting.put(handler, name);
                     sender.accept(loginScreen(name, null));
                     startTimeout(server, handler);
@@ -117,7 +121,7 @@ public final class PasswordFlow {
 
         if (IPWLMod.getConfig().isBannedIp(ip) || Passwords.isLocked(ip)) {
             waiting.remove(handler);
-            handler.disconnect(Component.literal(IPWLMessages.get("ipwl.password.locked")));
+            handler.disconnect(Component.literal(lockedText(ip)));
             return;
         }
         if (!Passwords.matches(name, data.getStringOr("password", ""))) {
@@ -126,7 +130,7 @@ public final class PasswordFlow {
             BlockLog.add(name, ip, "wrong password");
             if (left == 0) {
                 waiting.remove(handler);
-                handler.disconnect(Component.literal(IPWLMessages.get("ipwl.password.locked")));
+                handler.disconnect(Component.literal(lockedText(ip)));
             } else {
                 handler.send(loginScreen(name, IPWLMessages.fmt("ipwl.password.wrong", left)));
             }
@@ -148,7 +152,7 @@ public final class PasswordFlow {
     public static boolean maySetPassword(ServerPlayer player) {
         var cfg = IPWLMod.getConfig();
         var wm = IPWLMod.getWhitelistManager();
-        return cfg != null && cfg.isPasswordLogin() && wm != null
+        return cfg != null && cfg.isPasswordLogin() && wm != null && !Visitors.isVisitorIp(Visitors.ipOf(player))
                 && wm.isLockedTo(player.getGameProfile().name(), Visitors.ipOf(player));
     }
 
@@ -179,7 +183,7 @@ public final class PasswordFlow {
         if (previous != null && now - previous < 2_000L) return;
         if (Passwords.has(name)) {
             if (Passwords.isLocked(ip)) {
-                say(player, "ipwl.password.locked");
+                player.sendSystemMessage(Component.literal(lockedText(ip)));
                 return;
             }
             if (!Passwords.matches(name, data.getStringOr("current", ""))) {
@@ -200,6 +204,13 @@ public final class PasswordFlow {
     }
 
     // --- Screen building -----------------------------------------------------
+
+    private static String lockedText(String ip) {
+        // A banned IP gets here without a lock; it is shown the full lock time
+        long minutes = Passwords.minutesLeft(ip);
+        if (minutes == 0) minutes = Math.max(1, IPWLMod.getConfig().getPasswordLockMinutes());
+        return IPWLMessages.fmt("ipwl.password.locked", minutes);
+    }
 
     private static void say(ServerPlayer player, String key) {
         player.sendSystemMessage(Component.literal(IPWLMessages.get(key)));

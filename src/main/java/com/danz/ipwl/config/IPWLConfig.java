@@ -35,6 +35,8 @@ public class IPWLConfig {
 
     // --- Persistent banned IPs (permanent bans via /ipwl banip) ---
     private Set<String> bannedIps = new HashSet<>();
+    /** Anyone connecting from these is a visitor, whatever name they use. */
+    private Set<String> visitorIps = new HashSet<>();
 
     private Set<String> admins = new HashSet<>();
 
@@ -107,6 +109,7 @@ public class IPWLConfig {
             // Null-guard collections in case the JSON predates these fields
             if (loaded.admins    == null) loaded.admins    = new HashSet<>();
             if (loaded.bannedIps == null) loaded.bannedIps = new HashSet<>();
+            if (loaded.visitorIps == null) loaded.visitorIps = new HashSet<>();
             if (loaded.autoLearnRanges == null) loaded.autoLearnRanges = new HashSet<>();
             // One-time migration: the old default of 2 connections per IP is too low once logins
             // can fail halfway and players share VPN addresses.
@@ -166,6 +169,9 @@ public class IPWLConfig {
     public void banIp(String ip)          { bannedIps.add(ip); save(); }
     public void unbanIp(String ip)        { bannedIps.remove(ip); save(); }
     public Set<String> getBannedIps()     { return new HashSet<>(bannedIps); }
+    public boolean addVisitorIp(String ip)    { boolean added = visitorIps.add(ip); if (added) save(); return added; }
+    public boolean removeVisitorIp(String ip) { boolean had = visitorIps.remove(ip); if (had) save(); return had; }
+    public Set<String> getVisitorIps()        { return new HashSet<>(visitorIps); }
 
     // --- Logging ---
     public boolean isVerboseLogging()              { return verboseLogging; }

@@ -5,6 +5,7 @@ import com.danz.ipwl.IPWLMod;
 import com.danz.ipwl.events.PasswordFlow;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.manager.PlayerMessages;
+import com.danz.ipwl.manager.Visitors;
 import com.danz.ipwl.manager.WhitelistManager.SelfIpOutcome;
 import com.danz.ipwl.manager.WhitelistManager.SelfIpResult;
 import com.danz.ipwl.manager.WhitelistManager.SelfLockResult;
@@ -96,6 +97,7 @@ public final class PlayerCommands {
             IPWLMod.sendFeedback(source, "Only players can use this command.");
             return 0;
         }
+        if (blocked(source, player)) return 0;
         String name = player.getGameProfile().name();
         String ip = ipOf(player);
 
@@ -116,8 +118,15 @@ public final class PlayerCommands {
                 || result == SelfLockResult.ALREADY_THIS_IP) ? 1 : 0;
     }
 
+    /** Visitor IPs may be using someone else's account, so they cannot change anything about it. */
+    private static boolean blocked(CommandSourceStack source, ServerPlayer player) {
+        if (!Visitors.isVisitorIp(ipOf(player))) return false;
+        IPWLMod.sendFeedback(source, IPWLMessages.get("ipwl.visitor.no_account"));
+        return true;
+    }
+
     private static ServerPlayer playerOrNull(CommandSourceStack source) {
-        if (source.getEntity() instanceof ServerPlayer player) return player;
+        if (source.getEntity() instanceof ServerPlayer player) return blocked(source, player) ? null : player;
         IPWLMod.sendFeedback(source, "Only players can use this command.");
         return null;
     }
@@ -185,6 +194,7 @@ public final class PlayerCommands {
             IPWLMod.sendFeedback(source, "Only players can use this command.");
             return null;
         }
+        if (blocked(source, player)) return null;
         if (!IPWLMod.getConfig().isAllowPlayerMessages()) {
             IPWLMod.sendFeedback(source, IPWLMessages.get("ipwl.lockmsg.disabled"));
             return null;

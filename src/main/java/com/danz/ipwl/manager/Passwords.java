@@ -97,6 +97,13 @@ public final class Passwords {
         return g != null && g.lockedUntil > System.currentTimeMillis();
     }
 
+    /** Whole minutes left on the lock, rounded up; 0 when the IP is not locked. */
+    public static synchronized long minutesLeft(String ip) {
+        Guesses g = guesses.get(ip);
+        long left = g == null ? 0 : g.lockedUntil - System.currentTimeMillis();
+        return left <= 0 ? 0 : (left + 59_999L) / 60_000L;
+    }
+
     /** Counts a wrong guess and returns how many are left; 0 means the IP is now locked. */
     public static synchronized int recordWrong(String ip, int maxAttempts, int lockMinutes) {
         long now = System.currentTimeMillis();

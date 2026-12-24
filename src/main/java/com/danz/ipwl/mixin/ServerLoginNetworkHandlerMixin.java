@@ -1,6 +1,7 @@
 package com.danz.ipwl.mixin;
 
 import com.danz.ipwl.IPWLMod;
+import com.danz.ipwl.manager.Visitors;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.manager.AlertManager;
 import com.danz.ipwl.manager.BlockLog;
@@ -71,6 +72,15 @@ public abstract class ServerLoginNetworkHandlerMixin {
             IPWLMod.LOGGER.warn("[IPWL SECURITY] Permanently banned IP {} tried to connect as {}", ip, username);
             BlockLog.add(username, ip, "permanently banned IP");
             disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.banned_ip")));
+            ci.cancel();
+            return;
+        }
+
+        // An operator account would keep its commands, so a visitor IP may not use one at all
+        if (Visitors.isVisitorIp(ip) && IPWLMod.getWhitelistManager().isProtectedName(username)) {
+            security.recordBlockedConnection();
+            BlockLog.add(username, ip, "visitor IP tried to use an admin name");
+            disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.visitor_admin")));
             ci.cancel();
             return;
         }

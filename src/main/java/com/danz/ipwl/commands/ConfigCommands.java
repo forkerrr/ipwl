@@ -80,6 +80,14 @@ public final class ConfigCommands {
         dispatcher.register(Commands.literal("ipwl")
             .requires(Cmd.admin())
 
+            // /ipwl visitorip add|remove <ip>  |  list
+            .then(Commands.literal("visitorip")
+                .then(Commands.literal("list").executes(ConfigCommands::listVisitorIps))
+                .then(Commands.literal("add")
+                    .then(Commands.argument("ip", Cmd.greedy()).executes(ConfigCommands::addVisitorIp)))
+                .then(Commands.literal("remove")
+                    .then(Commands.argument("ip", Cmd.greedy()).executes(ConfigCommands::removeVisitorIp))))
+
             // /ipwl config  |  /ipwl config <option>  |  /ipwl config <option> <value>
             .then(Commands.literal("config")
                 .executes(ConfigCommands::listOptions)
@@ -190,6 +198,42 @@ public final class ConfigCommands {
         IPWLMod.sendFeedback(ctx.getSource(), "[IPWL] Approved players: " + all.size()
                 + (IPWLMod.getConfig().isVisitorMode() ? "" : "  (visitor mode is OFF)"));
         all.forEach((name, ips) -> IPWLMod.sendFeedback(ctx.getSource(), "  " + name + ": " + String.join(", ", ips)));
+        return 1;
+    }
+
+    // --- /ipwl visitorip --------------------------------------------------------
+
+    private static int addVisitorIp(CommandContext<CommandSourceStack> ctx) {
+        String ip = Cmd.getString(ctx, "ip").trim();
+        if (!Approvals.isValidIp(ip)) {
+            say(ctx, "[IPWL] Not a valid IP: " + ip);
+            return 0;
+        }
+        if (!IPWLMod.getConfig().addVisitorIp(ip)) {
+            say(ctx, "[IPWL] " + ip + " is already a visitor IP");
+            return 0;
+        }
+        say(ctx, "[IPWL] Anyone from " + ip + " is now a visitor");
+        // An operator already online from that address would keep its commands
+        for (var online : new ArrayList<>(ctx.getSource().getServer().getPlayerList().getPlayers())) {
+            if (Visitors.isVisitorIp(Visitors.ipOf(online))
+                    && IPWLMod.getWhitelistManager().isProtectedName(online.getGameProfile().name())) {
+                online.connection.disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.visitor_admin")));
+            }
+        }
+        return 1;
+    }
+
+    private static int removeVisitorIp(CommandContext<CommandSourceStack> ctx) {
+        String ip = Cmd.getString(ctx, "ip").trim();
+        boolean had = IPWLMod.getConfig().removeVisitorIp(ip);
+        say(ctx, had ? "[IPWL] " + ip + " is no longer a visitor IP" : "[IPWL] " + ip + " was not on the list");
+        return had ? 1 : 0;
+    }
+
+    private static int listVisitorIps(CommandContext<CommandSourceStack> ctx) {
+        var ips = IPWLMod.getConfig().getVisitorIps();
+        say(ctx, "[IPWL] Visitor IPs: " + (ips.isEmpty() ? "none" : String.join(", ", ips)));
         return 1;
     }
 
