@@ -29,6 +29,46 @@ This is a fork of [Dany0443/ipwl](https://github.com/Dany0443/ipwl), built for *
 
 ---
 
+## Recommended setup (friends over a VPN)
+
+1. Write every friend, operator and admin in the whitelist with an IP: `/ipwl add <name> <ip>`.
+   Never leave the IP out: that allows **any** IP.
+2. `/ipwl config autoLearn false`
+3. Only if strangers should be able to visit: `/ipwl config allowUnlistedNames true`.
+4. Approve who may play: `/ipwl approve <player>`, then `/ipwl config visitorMode true`.
+5. Each friend joins and clicks **[Set password]** (or runs `/senha`), using a password used nowhere else.
+   Operators should pick a long one: the password gives their name, powers included, from any IP.
+
+## Known limits
+
+- A name that is **not** in the whitelist can be used by anyone in a trusted range, including its saved
+  position and inventory. Visitor mode stops them interacting, not walking that character somewhere dangerous.
+- A stranger can `/lockip` a name that is not listed yet. List your friends first.
+- On a shared IP, whoever joins first under a locked name can create its password (`/ipwl password reset`).
+- Visitors can still pick up stuck arrows and use `/me` and `/msg`.
+
+## Safety rules
+
+- Open mode and auto-learn never accept the name of a game operator or IPWL admin: write it in the
+  whitelist with its IP (`/ipwl add <name> <ip>`).
+- If `ipwl_whitelist.json` cannot be read, nobody can join until it is fixed and `/ipwl reload` is run.
+
+## Password for new IPs
+
+A player whose name is locked to an IP gets a **[Set password]** button on every join (or runs `/senha`) until
+a password exists. Joining that name from another IP then opens a password screen **before** entering the world.
+The right password adds the new IP (and keeps visitor-mode approval). Banned IPs never see the screen.
+
+```
+/senha                          Create or change your password
+/ipwl password list             Who has a password
+/ipwl password reset <player>   Forget a password
+```
+
+Options: `passwordLogin` (default `true`), `passwordMaxAttempts` (5), `passwordLockMinutes` (15),
+`passwordTimeoutSeconds` (90). Only salted PBKDF2 hashes are stored. The password field is not masked, and an
+offline-mode server does not encrypt the connection, so do not reuse a real password.
+
 ## Visitor mode (optional, off by default)
 
 Visitors can join and walk around, but cannot break, place or use blocks (chests, buttons; doors open with empty hands), use items,
@@ -167,6 +207,7 @@ The full table is in [docs.md](docs.md).
 | `config/ipwl_blocked.log` | Blocked attempts: `time \| name \| ip \| reason` |
 | `config/ipwl_player_messages.json` | Personal `/lockmsg` texts |
 | `config/ipwl-approved.json` | Players approved for visitor mode |
+| `config/ipwl-passwords.json` | Password hashes |
 | `config/ipwl-lang.json` | Message overrides |
 | `config/ipwl-stats.json`, `config/ipwl-seen.json` | Statistics and last-seen data |
 

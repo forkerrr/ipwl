@@ -2,6 +2,7 @@ package com.danz.ipwl.commands;
 
 import java.util.ArrayList;
 import com.danz.ipwl.IPWLMod;
+import com.danz.ipwl.events.PasswordFlow;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.manager.PlayerMessages;
 import com.danz.ipwl.manager.WhitelistManager.SelfIpOutcome;
@@ -54,6 +55,9 @@ public final class PlayerCommands {
                 .then(Commands.argument("ip", Cmd.word()).suggests(Cmd.provider(OWN_IPS))
                     .executes(PlayerCommands::removeIp))));
 
+        dispatcher.register(Commands.literal("senha")
+            .executes(PlayerCommands::password));
+
         dispatcher.register(Commands.literal("lockmsg")
             .executes(PlayerCommands::showMessage)
             .then(Commands.literal("clear")
@@ -63,6 +67,20 @@ public final class PlayerCommands {
     }
 
     // -------------------------------------------------------------------------
+
+    private static int password(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack source = ctx.getSource();
+        if (!(source.getEntity() instanceof ServerPlayer player)) {
+            IPWLMod.sendFeedback(source, "Only players can use this command.");
+            return 0;
+        }
+        if (!PasswordFlow.maySetPassword(player)) {
+            IPWLMod.sendFeedback(source, IPWLMessages.get("ipwl.password.not_locked"));
+            return 0;
+        }
+        PasswordFlow.openSetScreen(player, null);
+        return 1;
+    }
 
     private static String ipOf(ServerPlayer player) {
         if (player.connection.getRemoteAddress() instanceof InetSocketAddress addr

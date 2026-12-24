@@ -312,7 +312,7 @@ public class WhitelistCommands {
         for (ServerPlayer player : playerManager.getPlayers()) {
             if (targetIp.equals(getPlayerIp(player))) {
                 player.connection.disconnect(
-                    Component.literal(IPWLMessages.get("ipwl.disconnect.temp_banned")));
+                    Component.literal(IPWLMessages.get("ipwl.disconnect.banned_ip")));
             }
         }
     }

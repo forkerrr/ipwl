@@ -1,6 +1,7 @@
 package com.danz.ipwl.commands;
 
 import com.danz.ipwl.manager.Approvals;
+import com.danz.ipwl.manager.Passwords;
 import com.danz.ipwl.manager.Visitors;
 import net.minecraft.network.chat.Component;
 import java.util.List;
@@ -70,6 +71,8 @@ public final class ConfigCommands {
 
     private static final Suggester APPROVED_NAMES = c -> new ArrayList<>(Approvals.all().keySet());
 
+    private static final Suggester PASSWORD_NAMES = c -> new ArrayList<>(Passwords.names());
+
     // --- Registration -----------------------------------------------------------
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -102,6 +105,24 @@ public final class ConfigCommands {
                     .executes(ConfigCommands::unapprove)))
             .then(Commands.literal("approved")
                 .executes(ConfigCommands::listApproved))
+
+            // /ipwl password reset <player> | list
+            .then(Commands.literal("password")
+                .then(Commands.literal("list")
+                    .executes(ctx -> {
+                        IPWLMod.sendFeedback(ctx.getSource(), "[IPWL] Players with a password: "
+                                + String.join(", ", Passwords.names()));
+                        return 1;
+                    }))
+                .then(Commands.literal("reset")
+                    .then(Commands.argument("player", Cmd.word()).suggests(Cmd.provider(PASSWORD_NAMES))
+                        .executes(ctx -> {
+                            String name = Cmd.getString(ctx, "player");
+                            boolean had = Passwords.reset(name);
+                            IPWLMod.sendFeedback(ctx.getSource(), had ? "[IPWL] Password of " + name + " removed"
+                                    : "[IPWL] " + name + " has no password");
+                            return had ? 1 : 0;
+                        }))))
 
             // /ipwl range list | add <cidr> | remove <cidr>
             .then(Commands.literal("range")

@@ -10,7 +10,8 @@
     "VisitorDropMixin",
     "VisitorTrampleMixin",
     "VisitorEggStepMixin",
-    "VisitorTriggerMixin"
+    "VisitorTriggerMixin",
+    "PasswordClickMixin"
   ],
   "injectors": {
     "defaultRequire": 1

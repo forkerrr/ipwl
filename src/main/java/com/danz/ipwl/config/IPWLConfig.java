@@ -54,6 +54,16 @@ public class IPWLConfig {
     /** Let a player with a locked name set the message shown to someone who tries to join as them (/lockmsg). */
     private boolean allowPlayerMessages = true;
 
+    // --- Password for new IPs ---
+    /** A locked name that set a password may join from a new IP by typing it. */
+    private boolean passwordLogin = true;
+    /** Wrong passwords allowed per IP before it must wait. */
+    private int passwordMaxAttempts = 5;
+    /** How long that wait is, in minutes. */
+    private int passwordLockMinutes = 15;
+    /** Time to type the password before being disconnected. */
+    private int passwordTimeoutSeconds = 90;
+
     // --- Visitor mode (off by default) ---
     /** Players the admin did not approve (/ipwl approve) can join and walk, but cannot interact. */
     private boolean visitorMode = false;
@@ -176,6 +186,10 @@ public class IPWLConfig {
     public boolean     isLogBlockedToFile()        { return logBlockedToFile; }
     public int         getBlockedHistorySize()     { return Math.min(1000, Math.max(10, blockedHistorySize)); }
     public boolean     isAllowUnlistedNames()      { return allowUnlistedNames; }
+    public boolean     isPasswordLogin()           { return passwordLogin; }
+    public int         getPasswordMaxAttempts()    { return passwordMaxAttempts; }
+    public int         getPasswordLockMinutes()    { return passwordLockMinutes; }
+    public int         getPasswordTimeoutSeconds() { return passwordTimeoutSeconds; }
     public boolean     isVisitorMode()             { return visitorMode; }
     public boolean     isVisitorDoors()            { return visitorDoors; }
     public boolean     isVisitorChat()             { return visitorChat; }

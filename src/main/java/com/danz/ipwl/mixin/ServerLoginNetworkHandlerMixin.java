@@ -4,6 +4,8 @@ import com.danz.ipwl.IPWLMod;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.manager.AlertManager;
 import com.danz.ipwl.manager.BlockLog;
+import com.danz.ipwl.manager.Passwords;
+import com.danz.ipwl.manager.PendingPasswords;
 import com.danz.ipwl.manager.PlayerMessages;
 import com.danz.ipwl.manager.WhitelistManager;
 import com.danz.ipwl.manager.SecurityManager;
@@ -39,6 +41,14 @@ public abstract class ServerLoginNetworkHandlerMixin {
 
         String username = packet.name();
         String ip       = ipwl$getIpAddress();
+
+        // This runs before vanilla validates the name: a name with spaces or line breaks would end
+        // up inside log lines and the clickable [Accept] command
+        if (username.isEmpty() || username.length() > 16 || username.chars().anyMatch(c -> c <= 32 || c >= 127)) {
+            disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.not_whitelisted")));
+            ci.cancel();
+            return;
+        }
 
         SecurityManager security = IPWLMod.getSecurityManager();
         if (security == null) {
@@ -106,7 +116,25 @@ public abstract class ServerLoginNetworkHandlerMixin {
 
         // 7. Whitelist check
         WhitelistManager.WhitelistResult result = IPWLMod.getWhitelistManager().checkPlayerIp(username, ip);
-        if (!result.allowed) {
+        boolean askPassword = !result.allowed
+                && IPWLMod.getConfig().isPasswordLogin()
+                && !ip.equals("unknown")
+                && Passwords.has(username)
+                && IPWLMod.getWhitelistManager().hasPlayer(username)
+                && !Passwords.isLocked(ip);
+        // Whoever only knows the name must not be able to knock the real player off the server,
+        // so this is refused even with the duplicate check turned off
+        if (askPassword && ipwl$isPlayerAlreadyOnline(username)) {
+            security.recordBlockedConnection();
+            BlockLog.add(username, ip, "password login while the name is online");
+            disconnect(Component.literal(IPWLMessages.get("ipwl.disconnect.duplicate")));
+            ci.cancel();
+            return;
+        }
+        if (askPassword) PendingPasswords.add(username, ip);
+        else PendingPasswords.remove(username, ip);
+
+        if (!result.allowed && !askPassword) {
             security.recordBlockedConnection();
             if (IPWLMod.getConfig().isLogAllAttempts() || IPWLMod.getConfig().isVerboseLogging()) {
                 IPWLMod.LOGGER.warn("[IPWL SECURITY] Blocked {} from {}: {}", username, ip, result.reason);

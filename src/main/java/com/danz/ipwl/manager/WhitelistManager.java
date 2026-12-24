@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArraySet;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -49,34 +50,59 @@ public class WhitelistManager {
     // Persistence
     // -------------------------------------------------------------------------
 
-    public void load() {
-        if (!whitelistFile.exists()) { save(); return; }
+    /** Set when the file exists but cannot be read: nobody gets in and the file is left untouched. */
+    private volatile boolean loadFailed = false;
 
+    public synchronized void load() {
+        if (!whitelistFile.exists()) { loadFailed = false; save(); return; }
+
+        Map<String, Set<String>> read = new HashMap<>();
         try (FileReader reader = new FileReader(whitelistFile)) {
             JsonObject json = JsonParser.parseReader(reader).getAsJsonObject();
-            whitelist.clear();
-
             for (Map.Entry<String, JsonElement> entry : json.entrySet()) {
-                Set<String> ips = new LinkedHashSet<>();
+                Set<String> ips = new CopyOnWriteArraySet<>();
                 for (JsonElement el : entry.getValue().getAsJsonArray()) {
                     ips.add(el.getAsString());
                 }
-                whitelist.put(entry.getKey().trim().toLowerCase(), ips);
+                read.put(entry.getKey().trim().toLowerCase(), ips);
             }
-        } catch (IOException e) {
-            IPWLMod.LOGGER.error("Failed to load whitelist", e);
+        } catch (IOException | RuntimeException e) {
+            loadFailed = true;
+            whitelist.clear();
+            IPWLMod.LOGGER.error("[IPWL] ipwl_whitelist.json is broken: NOBODY can join until it is fixed "
+                    + "and '/ipwl reload' is run. The file was not changed.", e);
+            return;
         }
+        loadFailed = false;
+        whitelist.clear();
+        whitelist.putAll(read);
     }
 
-    public void save() {
-        try (FileWriter writer = new FileWriter(whitelistFile)) {
+    /** Writes a temporary file first, so a power cut cannot leave a half-written whitelist. */
+    public synchronized void save() {
+        if (loadFailed) {
+            IPWLMod.LOGGER.error("[IPWL] Whitelist not saved: the file on disk is broken, fix it first");
+            return;
+        }
+        java.nio.file.Path target = whitelistFile.toPath();
+        java.nio.file.Path tmp = target.resolveSibling(whitelistFile.getName() + ".tmp");
+        try {
             JsonObject json = new JsonObject();
             for (Map.Entry<String, Set<String>> entry : whitelist.entrySet()) {
                 JsonArray arr = new JsonArray();
                 entry.getValue().forEach(arr::add);
                 json.add(entry.getKey(), arr);
             }
-            gson.toJson(json, writer);
+            try (FileWriter writer = new FileWriter(tmp.toFile())) {
+                gson.toJson(json, writer);
+            }
+            try {
+                java.nio.file.Files.move(tmp, target,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+                java.nio.file.Files.move(tmp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
         } catch (IOException e) {
             IPWLMod.LOGGER.error("Failed to save whitelist", e);
         }
@@ -92,7 +118,7 @@ public class WhitelistManager {
     // -------------------------------------------------------------------------
 
     public void addPlayer(String username, String ip) {
-        whitelist.computeIfAbsent(username.trim().toLowerCase(), k -> new LinkedHashSet<>()).add(ip.trim());
+        whitelist.computeIfAbsent(username.trim().toLowerCase(), k -> new CopyOnWriteArraySet<>()).add(ip.trim());
         save();
     }
 
@@ -115,7 +141,16 @@ public class WhitelistManager {
     public void removePlayer(String username) {
         whitelist.remove(username.trim().toLowerCase());
         Approvals.remove(username);
+        Passwords.reset(username);
         save();
+    }
+
+    /** True if this IP is one of the IPs written for this name ("any IP" does not count). */
+    public boolean isLockedTo(String username, String ip) {
+        for (String pattern : getPlayerIpList(username)) {
+            if (!pattern.equals("*") && matchesPattern(ip, pattern)) return true;
+        }
+        return false;
     }
 
     public boolean hasPlayer(String username) {
@@ -181,6 +216,8 @@ public class WhitelistManager {
     // -------------------------------------------------------------------------
 
     public WhitelistResult checkPlayerIp(String username, String ip) {
+        if (loadFailed) return new WhitelistResult(false, "Whitelist file is broken");
+
         // Temp approval takes priority (useful for admins granting on-the-fly access)
         if (hasTempApproval(username, ip)) {
             return new WhitelistResult(true, "Temporary approval");
@@ -194,7 +231,8 @@ public class WhitelistManager {
             // Open mode: with autoLearn OFF, unlisted names may join from trusted ranges (nothing is recorded).
             var cfg = IPWLMod.getConfig();
             if (cfg != null && !cfg.isAutoLearn() && cfg.isAllowUnlistedNames()
-                    && VALID_NAME.matcher(username.trim()).matches() && isTrustedRange(ip)) {
+                    && VALID_NAME.matcher(username.trim()).matches() && isTrustedRange(ip)
+                    && !isProtectedName(username.trim())) {
                 return new WhitelistResult(true, "Unlisted name allowed (open mode)");
             }
             return new WhitelistResult(false, "Player not in whitelist");
@@ -220,6 +258,21 @@ public class WhitelistManager {
 
     private static final java.util.regex.Pattern VALID_NAME =
             java.util.regex.Pattern.compile("^[A-Za-z0-9_]{1,16}$");
+
+    /**
+     * Names with power (game operators and IPWL admins). Open mode and auto-learn must never give
+     * them to whoever types them: they only work once written in the whitelist with an IP.
+     */
+    boolean isProtectedName(String name) {
+        var cfg = IPWLMod.getConfig();
+        if (cfg != null && cfg.isAdmin(name)) return true;
+        var server = IPWLMod.getServer();
+        if (server == null || server.getPlayerList() == null) return false;
+        for (String op : server.getPlayerList().getOpNames()) {
+            if (op.equalsIgnoreCase(name)) return true;
+        }
+        return false;
+    }
 
     /** True when {@code ip} is inside one of the trusted ranges (autoLearnRanges). */
     public boolean isTrustedRange(String ip) {
@@ -258,7 +311,7 @@ public class WhitelistManager {
         }
         if (namesOnIp >= cfg.getAutoLearnMaxNamesPerIp()) return SelfLockResult.IP_FULL;
 
-        whitelist.put(key, new LinkedHashSet<>(Set.of(ip)));
+        whitelist.put(key, new CopyOnWriteArraySet<>(Set.of(ip)));
         save();
         IPWLMod.LOGGER.info("[IPWL] Self-lock: {} locked to IP {}", name, ip);
         String msg = IPWLMessages.fmt("ipwl.lockip.notice", name, ip);
@@ -373,6 +426,7 @@ public class WhitelistManager {
         if (!VALID_NAME.matcher(name).matches()) return false;
         String key = name.toLowerCase();
         if (whitelist.containsKey(key)) return false; // learned meanwhile by another thread
+        if (isProtectedName(name)) return false;
 
         if (!isTrustedRange(ip)) return false;
 
@@ -386,7 +440,7 @@ public class WhitelistManager {
             return false;
         }
 
-        whitelist.put(key, new LinkedHashSet<>(Set.of(ip)));
+        whitelist.put(key, new CopyOnWriteArraySet<>(Set.of(ip)));
         save();
         IPWLMod.LOGGER.info("[IPWL] Auto-learn: {} is now bound to IP {}", name, ip);
         String msg = IPWLMessages.fmt("ipwl.learn.notice", name, ip);

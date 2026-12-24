@@ -96,6 +96,9 @@ public class SecurityManager {
             stats.sessionRateLimitHits.incrementAndGet();
             stats.totalRateLimitHits.incrementAndGet();
 
+            long now = System.currentTimeMillis();
+            // Only failures close together count: old ones must not add up over weeks into a ban
+            if (now - data.lastFailure.getAndSet(now) > 60_000L) data.failures.set(0);
             if (data.failures.incrementAndGet() >= IPWLMod.getConfig().getMaxFailuresBeforeTempBan()) {
                 // Single-name repeated hammering → short ban (default 5 min, configurable)
                 applyTempBan(ip, IPWLMod.getConfig().getTempBanDurationMs(),
@@ -251,6 +254,7 @@ public class SecurityManager {
         private final AtomicLong    lastConnection = new AtomicLong(0);
         private final AtomicLong    lastAccess     = new AtomicLong(System.currentTimeMillis());
         private final AtomicInteger failures       = new AtomicInteger(0);
+        private final AtomicLong    lastFailure    = new AtomicLong(0);
 
         public boolean allowConnection() {
             long now = System.currentTimeMillis();
