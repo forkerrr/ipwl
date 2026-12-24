@@ -19,6 +19,8 @@ import com.danz.ipwl.manager.PlayerMessages;
 import com.danz.ipwl.config.IPWLConfig;
 import com.danz.ipwl.config.IPWLMessages;
 import com.danz.ipwl.events.ConnectionEventHandler;
+import com.danz.ipwl.events.VisitorEventHandler;
+import com.danz.ipwl.manager.Approvals;
 import com.danz.ipwl.manager.WhitelistManager;
 import com.danz.ipwl.manager.SecurityManager;
 
@@ -46,6 +48,7 @@ public class IPWLMod implements ModInitializer {
             securityManager = new SecurityManager();
             PlayerMessages.load();
             BlockLog.load();
+            Approvals.load();
         });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> {
@@ -56,6 +59,7 @@ public class IPWLMod implements ModInitializer {
         });
 
         ConnectionEventHandler.register();
+        VisitorEventHandler.register();
         ServerLifecycleEvents.SERVER_STOPPING.register(s -> shutdown());
 
         LOGGER.info("IPWhiteList initialization complete");
@@ -101,6 +105,7 @@ public class IPWLMod implements ModInitializer {
         config = IPWLConfig.load();
         IPWLMessages.reload();
         PlayerMessages.load();
+        Approvals.load();
     }
 
     public static MinecraftServer  getServer()          { return server; }

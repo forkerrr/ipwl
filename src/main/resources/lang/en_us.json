@@ -111,5 +111,7 @@
   "ipwl.seen.last_seen":        "last seen %s",
   "ipwl.seen.result":           "%s (%s): %s",
   "ipwl.connections.count":     "Active connections: %d",
-  "ipwl.connections.entry":     "- %s from %s"
+  "ipwl.connections.entry":     "- %s from %s",
+  "ipwl.visitor.join":          "[IPWL] You are a visitor: you can look around, but not interact until an admin approves you.",
+  "ipwl.visitor.approved":      "[IPWL] You were approved. You can play normally now."
 }

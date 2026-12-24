@@ -114,6 +114,7 @@ public class WhitelistManager {
 
     public void removePlayer(String username) {
         whitelist.remove(username.trim().toLowerCase());
+        Approvals.remove(username);
         save();
     }
 
@@ -403,7 +404,7 @@ public class WhitelistManager {
      *   <li>CIDR (v4/v6):   {@code 192.168.1.0/24}, {@code 2001:db8::/32}</li>
      * </ul>
      */
-    private boolean matchesPattern(String ip, String pattern) {
+    boolean matchesPattern(String ip, String pattern) {
         if (pattern.equals(ip)) return true;
 
         // Legacy wildcard suffix  e.g. "192.168.1.*"

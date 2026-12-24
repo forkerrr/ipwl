@@ -3,7 +3,14 @@
   "package": "com.danz.ipwl.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "ServerLoginNetworkHandlerMixin"
+    "ServerLoginNetworkHandlerMixin",
+    "ItemEntityVisitorMixin",
+    "ExperienceOrbVisitorMixin",
+    "ContainerMenuVisitorMixin",
+    "VisitorDropMixin",
+    "VisitorTrampleMixin",
+    "VisitorEggStepMixin",
+    "VisitorTriggerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

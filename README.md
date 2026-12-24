@@ -29,6 +29,26 @@ This is a fork of [Dany0443/ipwl](https://github.com/Dany0443/ipwl), built for *
 
 ---
 
+## Visitor mode (optional, off by default)
+
+Visitors can join and walk around, but cannot break, place or use blocks (chests, buttons; doors open with empty hands), use items,
+attack or use entities, pick up or drop items, click in inventories or collect XP. They do not trigger pressure plates or tripwire, do not trample farmland or turtle eggs, and take no damage.
+
+Only players approved by an admin are exempt, by **name + IP**. A `/lockip` lock does **not** count as approval.
+
+```
+/ipwl approve <player>          Approve an online player with the IP they are on
+/ipwl approve <player> <ip>     Approve a name for an IP, CIDR range or a.b.c.*
+/ipwl unapprove <player>        Back to visitor
+/ipwl approved                  List approved players
+/ipwl config visitorMode true   Turn it on (approve yourself first)
+```
+
+Options: `visitorDoors` (default `true`), `visitorChat` (default `true`), `visitorInvulnerable` (default `true`).
+
+Visitor mode does not decide who may join: to let unlisted names in, use `autoLearn false` and
+`allowUnlistedNames true`. It does not stop picking up stuck arrows. Portals and commands work normally.
+
 ## Quick start
 
 1. Put the `.jar` in the server `mods/` folder and start the server. `config/ipwl.json` is created.
@@ -146,6 +166,7 @@ The full table is in [docs.md](docs.md).
 | `config/ipwl_whitelist.json` | Player -> IP mappings |
 | `config/ipwl_blocked.log` | Blocked attempts: `time \| name \| ip \| reason` |
 | `config/ipwl_player_messages.json` | Personal `/lockmsg` texts |
+| `config/ipwl-approved.json` | Players approved for visitor mode |
 | `config/ipwl-lang.json` | Message overrides |
 | `config/ipwl-stats.json`, `config/ipwl-seen.json` | Statistics and last-seen data |
 

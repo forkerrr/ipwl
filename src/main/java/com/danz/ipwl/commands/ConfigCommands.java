@@ -1,5 +1,8 @@
 package com.danz.ipwl.commands;
 
+import com.danz.ipwl.manager.Approvals;
+import com.danz.ipwl.manager.Visitors;
+import net.minecraft.network.chat.Component;
 import java.util.List;
 import java.util.ArrayList;
 import com.danz.ipwl.IPWLMod;
@@ -58,6 +61,15 @@ public final class ConfigCommands {
         return cfg == null ? List.of() : new ArrayList<>(cfg.getAutoLearnRanges());
     };
 
+    private static final Suggester ONLINE_NAMES = c -> {
+        var server = IPWLMod.getServer();
+        List<String> out = new ArrayList<>();
+        if (server != null) server.getPlayerList().getPlayers().forEach(p -> out.add(p.getGameProfile().name()));
+        return out;
+    };
+
+    private static final Suggester APPROVED_NAMES = c -> new ArrayList<>(Approvals.all().keySet());
+
     // --- Registration -----------------------------------------------------------
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -78,6 +90,18 @@ public final class ConfigCommands {
                 .executes(ctx -> showBlocked(ctx, 10))
                 .then(Commands.argument("count", Cmd.integer(1, 50))
                     .executes(ctx -> showBlocked(ctx, Cmd.getInteger(ctx, "count")))))
+
+            // /ipwl approve <player> [ip]  |  unapprove <player>  |  approved   (visitor mode)
+            .then(Commands.literal("approve")
+                .then(Commands.argument("player", Cmd.word()).suggests(Cmd.provider(ONLINE_NAMES))
+                    .executes(ctx -> approve(ctx, null))
+                    .then(Commands.argument("ip", Cmd.greedy())
+                        .executes(ctx -> approve(ctx, Cmd.getString(ctx, "ip").trim())))))
+            .then(Commands.literal("unapprove")
+                .then(Commands.argument("player", Cmd.word()).suggests(Cmd.provider(APPROVED_NAMES))
+                    .executes(ConfigCommands::unapprove)))
+            .then(Commands.literal("approved")
+                .executes(ConfigCommands::listApproved))
 
             // /ipwl range list | add <cidr> | remove <cidr>
             .then(Commands.literal("range")
@@ -105,6 +129,47 @@ public final class ConfigCommands {
                     .then(Commands.argument("key", Cmd.word()).suggests(Cmd.provider(MESSAGE_KEYS))
                         .executes(ConfigCommands::resetMessage))))
         );
+    }
+
+    // --- Visitor mode approvals -------------------------------------------------
+
+    private static int approve(CommandContext<CommandSourceStack> ctx, String ip) {
+        String name = Cmd.getString(ctx, "player");
+        var server = IPWLMod.getServer();
+        var online = server == null ? null : server.getPlayerList().getPlayerByName(name);
+        if (ip == null) {
+            if (online == null) {
+                IPWLMod.sendFeedback(ctx.getSource(), "[IPWL] " + name + " is not online. Use: /ipwl approve " + name + " <ip>");
+                return 0;
+            }
+            ip = Visitors.ipOf(online);
+        }
+        if (!Approvals.isValidIp(ip)) {
+            IPWLMod.sendFeedback(ctx.getSource(), "[IPWL] Not a valid IP: " + ip);
+            return 0;
+        }
+        Approvals.add(name, ip);
+        IPWLMod.sendFeedback(ctx.getSource(), "[IPWL] Approved " + name + " from " + ip);
+        if (online != null && !Visitors.isVisitor(online)) {
+            online.sendSystemMessage(Component.literal(IPWLMessages.get("ipwl.visitor.approved")));
+        }
+        return 1;
+    }
+
+    private static int unapprove(CommandContext<CommandSourceStack> ctx) {
+        String name = Cmd.getString(ctx, "player");
+        boolean had = Approvals.remove(name);
+        IPWLMod.sendFeedback(ctx.getSource(), had ? "[IPWL] " + name + " is no longer approved"
+                : "[IPWL] " + name + " was not approved");
+        return had ? 1 : 0;
+    }
+
+    private static int listApproved(CommandContext<CommandSourceStack> ctx) {
+        var all = Approvals.all();
+        IPWLMod.sendFeedback(ctx.getSource(), "[IPWL] Approved players: " + all.size()
+                + (IPWLMod.getConfig().isVisitorMode() ? "" : "  (visitor mode is OFF)"));
+        all.forEach((name, ips) -> IPWLMod.sendFeedback(ctx.getSource(), "  " + name + ": " + String.join(", ", ips)));
+        return 1;
     }
 
     // --- /ipwl config -----------------------------------------------------------

@@ -54,6 +54,16 @@ public class IPWLConfig {
     /** Let a player with a locked name set the message shown to someone who tries to join as them (/lockmsg). */
     private boolean allowPlayerMessages = true;
 
+    // --- Visitor mode (off by default) ---
+    /** Players the admin did not approve (/ipwl approve) can join and walk, but cannot interact. */
+    private boolean visitorMode = false;
+    /** Let visitors open doors, trapdoors and fence gates with empty hands. */
+    private boolean visitorDoors = true;
+    /** Let visitors talk in chat. */
+    private boolean visitorChat = true;
+    /** Visitors take no damage, so they cannot die and drop their items. */
+    private boolean visitorInvulnerable = true;
+
     /** Config format version, used to migrate old defaults once (not editable by command). */
     private int configVersion = 0;
     private static final int CONFIG_VERSION = 2;
@@ -77,8 +87,12 @@ public class IPWLConfig {
             return config;
         }
 
-        try (FileReader reader = new FileReader(CONFIG_FILE)) {
-            IPWLConfig loaded = GSON.fromJson(reader, IPWLConfig.class);
+        try {
+            // The reader must be closed before save(): Windows refuses to replace a file that is open
+            IPWLConfig loaded;
+            try (FileReader reader = new FileReader(CONFIG_FILE)) {
+                loaded = GSON.fromJson(reader, IPWLConfig.class);
+            }
             if (loaded == null) throw new IllegalStateException("configuration file is empty");
             // Null-guard collections in case the JSON predates these fields
             if (loaded.admins    == null) loaded.admins    = new HashSet<>();
@@ -162,6 +176,10 @@ public class IPWLConfig {
     public boolean     isLogBlockedToFile()        { return logBlockedToFile; }
     public int         getBlockedHistorySize()     { return Math.min(1000, Math.max(10, blockedHistorySize)); }
     public boolean     isAllowUnlistedNames()      { return allowUnlistedNames; }
+    public boolean     isVisitorMode()             { return visitorMode; }
+    public boolean     isVisitorDoors()            { return visitorDoors; }
+    public boolean     isVisitorChat()             { return visitorChat; }
+    public boolean     isVisitorInvulnerable()     { return visitorInvulnerable; }
     public boolean     isAllowSelfLock()           { return allowSelfLock; }
     public boolean     isAllowPlayerMessages()     { return allowPlayerMessages; }
 
